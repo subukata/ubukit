@@ -5,6 +5,24 @@ reason and what was rejected; the pull requests it names hold the
 measurements and the review history. Add an entry when a pull request makes
 or changes a design decision.
 
+## 2026-12-01 A Numba engine for k-means (#140)
+
+`kmeans(..., engine="numba")` runs Hamerly's assignment as a compiled loop
+over chunks of 256 rows in parallel, its distances direct differences in
+feature order (the full search reads the centers transposed, so the sums of
+all centers advance together), and the per-label sums in one thread in row
+order, the order of NumPy's sparse product. NumPy's distances are BLAS
+products, so the promise is the same labels and iterations with centers and
+history equal to rounding; on the five benchmark datasets the centers were
+equal bit for bit. Not `apply.kmeans`, as `apply.som` has no engine.
+*Why:* 1.2-6.1x over NumPy on all threads and 1.7-4.4x on one, at every
+size, where NumPy was 2.3-4.9x behind scikit-learn. *Rejected:* one center
+at a time (K = 100 on one thread no faster than NumPy), four centers per
+pass as in JavaScript (strided reads; no gain at K = 100), four partial
+sums per distance (no gain at K = 100), Elkan's bounds (O(NK) memory and a
+second algorithm), `fastmath` (results by CPU), and NumPy's per-label sums
+(half the time once the assignment was compiled).
+
 ## 2026-12-01 JavaScript distances: four centers per pass over a row (#138)
 
 `rowSqdist` computes the squared distances from one row to the centers four

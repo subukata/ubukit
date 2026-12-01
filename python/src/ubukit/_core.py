@@ -245,9 +245,14 @@ def label_sums(X: np.ndarray, labels: np.ndarray, k: int) -> tuple[np.ndarray, n
     return np.asarray(H.T @ X), np.bincount(labels, minlength=k)
 
 
-def label_mean(X: np.ndarray, labels: np.ndarray, V: np.ndarray) -> np.ndarray:
-    """Per-label means of X; empty labels keep V."""
-    sums, counts = label_sums(X, labels, len(V))
+def label_mean(
+    X: np.ndarray,
+    labels: np.ndarray,
+    V: np.ndarray,
+    sums_by: Callable[[np.ndarray, np.ndarray, int], tuple[np.ndarray, np.ndarray]] = label_sums,
+) -> np.ndarray:
+    """Per-label means of X; empty labels keep V. ``sums_by`` gives the sums and counts."""
+    sums, counts = sums_by(X, labels, len(V))
     out = V.copy()
     ok = counts > 0
     out[ok] = sums[ok] / counts[ok, None]

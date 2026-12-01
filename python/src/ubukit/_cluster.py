@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from types import ModuleType
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -19,10 +20,12 @@ from ._core import (
     TINY,
     Assign,
     Data,
+    Engine,
     Init,
     Loop,
     Result,
     Schedule,
+    Step,
     Steps,
     Tolerance,
     Update,
@@ -33,8 +36,10 @@ from ._core import (
     fitted,
     iterate,
     label_mean,
+    label_sums,
     lloyd,
     nearest,
+    numba_kernels,
     softmin,
     sq_norms,
     sqdist,
@@ -52,6 +57,7 @@ def kmeans(
     init: Init = "k-means++",
     max_iter: int | None = 300,
     seed: int | None = None,
+    engine: Engine = "numpy",
 ) -> Steps:
     """Lloyd's k-means; distance ties go to the lowest center index.
 
@@ -64,19 +70,23 @@ def kmeans(
         init: ``"k-means++"`` or a (k, D) array of initial centers.
         max_iter: iteration limit (None: none); stops earlier at a fixed point.
         seed: seed for k-means++.
+        engine: ``"numba"`` assigns the points in a compiled loop, in parallel
+            (``pip install 'ubukit[numba]'``): the same labels and iterations,
+            and centers and history equal to rounding, as its distances are
+            direct differences where NumPy's are BLAS products.
     """
+    kernels = numba_kernels(engine)
     max_iter = check_max_iter(max_iter)
     data, V = start(X, k, init, seed)
 
     def view(loop):
         return fitted(loop, loop.state[0].copy())
 
-    return (yield from iterate(data, V, _hamerly, stopping=Tolerance(0.0, max_iter), view=view))
+    step = _hamerly(kernels)
+    return (yield from iterate(data, V, step, stopping=Tolerance(0.0, max_iter), view=view))
 
 
-def _hamerly(
-    data: Data, V: np.ndarray, state: tuple[np.ndarray, np.ndarray] | None, t: int
-) -> tuple[np.ndarray, tuple[np.ndarray, np.ndarray], float]:
+def _hamerly(kernels: ModuleType | None) -> Step:
     """Lloyd's step with Hamerly's bounds; the state is (labels, lower bounds).
 
     A point keeps its label without computing its other distances when its
@@ -86,35 +96,46 @@ def _hamerly(
     second-nearest distance when last computed, minus how far the other
     centers have moved since. Points within 1e-9 of a bound are recomputed,
     so rounding never decides a label. The bounds hold for one data set, so
-    new data start them again (iterate keeps no state by default).
+    new data start them again (iterate keeps no state by default). With
+    ``kernels``, the assignment runs as their compiled loop.
     """
-    X, xx = data.X, data.xx
-    n, k = len(X), len(V)
-    # Copies: a state once returned is never modified (see iterate).
-    labels, lower = (
-        (state[0].copy(), state[1].copy()) if state else (np.zeros(n, np.intp), np.zeros(n))
-    )
-    vv = sq_norms(V)
-    # Exact squared distances to the assigned centers: the objective, and
-    # the quantity the bounds are compared with.
-    own = xx + vv[labels] - 2.0 * np.einsum("ij,ij->i", X, V[labels])
-    np.maximum(own, 0.0, out=own)
-    C = sqdist(V, V, vv, vv)
-    np.fill_diagonal(C, np.inf)
-    bound = np.maximum(0.5 * np.sqrt(C.min(axis=1))[labels], lower)
-    far = np.flatnonzero(own >= (bound * (1.0 - 1e-9)) ** 2)
-    if len(far):
-        D = sqdist(X[far], V, xx[far], vv)
-        nearest, rows = D.argmin(axis=1), np.arange(len(far))
-        labels[far], own[far] = nearest, D[rows, nearest]
-        D[rows, nearest] = np.inf  # the second-nearest distance is what remains
-        lower[far] = np.sqrt(D.min(axis=1))
-    V_new = label_mean(X, labels, V)
-    if k > 1:
-        moved = np.sqrt(sq_norms(V_new - V))
-        top = int(moved.argmax())
-        lower = lower - np.where(labels == top, np.partition(moved, -2)[-2], moved[top])
-    return V_new, (labels, lower), float(own.sum())
+
+    def step(
+        data: Data, V: np.ndarray, state: tuple[np.ndarray, np.ndarray] | None, t: int
+    ) -> tuple[np.ndarray, tuple[np.ndarray, np.ndarray], float]:
+        X, xx = data.X, data.xx
+        n, k = len(X), len(V)
+        # Copies: a state once returned is never modified (see iterate).
+        labels, lower = (
+            (state[0].copy(), state[1].copy()) if state else (np.zeros(n, np.intp), np.zeros(n))
+        )
+        vv = sq_norms(V)
+        C = sqdist(V, V, vv, vv)
+        np.fill_diagonal(C, np.inf)
+        half = 0.5 * np.sqrt(C.min(axis=1))
+        if kernels:
+            own = kernels.hamerly_assign(X, V, labels, lower, half)
+        else:
+            # Exact squared distances to the assigned centers: the objective,
+            # and the quantity the bounds are compared with.
+            own = xx + vv[labels] - 2.0 * np.einsum("ij,ij->i", X, V[labels])
+            np.maximum(own, 0.0, out=own)
+            bound = np.maximum(half[labels], lower)
+            far = np.flatnonzero(own >= (bound * (1.0 - 1e-9)) ** 2)
+            if len(far):
+                D = sqdist(X[far], V, xx[far], vv)
+                nearest, rows = D.argmin(axis=1), np.arange(len(far))
+                labels[far], own[far] = nearest, D[rows, nearest]
+                D[rows, nearest] = np.inf  # the second-nearest distance is what remains
+                lower[far] = np.sqrt(D.min(axis=1))
+        V_new = label_mean(X, labels, V, kernels.label_sums if kernels else label_sums)
+        if k > 1:
+            moved = np.sqrt(sq_norms(V_new - V))
+            top = int(moved.argmax())
+            lower = lower - np.where(labels == top, np.partition(moved, -2)[-2], moved[top])
+        return V_new, (labels, lower), float(own.sum())
+
+    return step
 
 
 def apply_kmeans(X: ArrayLike, centers: ArrayLike) -> Steps:

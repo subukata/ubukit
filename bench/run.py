@@ -43,7 +43,12 @@ import ubukit as ub
 
 ROOT = Path(__file__).resolve().parents[1]
 HERE = ROOT / "bench"
-THREAD_VARIABLES = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+THREAD_VARIABLES = (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMBA_NUM_THREADS",
+)
 MIN_EFFECT = 0.05
 
 
@@ -390,7 +395,7 @@ def _parse():
     parser.add_argument("--seeds", type=int, default=5, help="seeds for --quality")
     parser.add_argument("--compare", metavar="REF", help="compare this tree with a git ref")
     parser.add_argument("--rounds", type=int, default=4, help="ABBA rounds for --compare (even)")
-    parser.add_argument("--threads", type=int, help="BLAS threads for the Python processes")
+    parser.add_argument("--threads", type=int, help="BLAS and Numba threads in Python")
     parser.add_argument("--check", action="store_true", help="fail if the languages disagree")
     parser.add_argument("--json", metavar="PATH", help="also write all samples as JSON")
     parser.add_argument("--baseline", action="store_true", help="also time bench/baseline.py")

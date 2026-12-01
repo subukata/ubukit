@@ -5,6 +5,14 @@ every such change is listed under "Changed results" or "Changed API". Patch
 versions keep the API and change results only to fix bugs, listed under
 "Fixed".
 
+## (unreleased)
+
+### Added
+
+- `kmeans` takes `engine="numba"` in Python: the assignment runs as a
+  compiled loop, in parallel, with the same labels and iterations as NumPy
+  and centers and history equal to rounding.
+
 ## 0.3.0 (2026-10-19)
 
 ### Changed API

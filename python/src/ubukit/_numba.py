@@ -1,12 +1,14 @@
-"""Numba kernels for ``engine="numba"``: the loops that NumPy cannot vectorize.
+"""Numba kernels for ``engine="numba"``: compiled loops for the hot steps.
 
-Each kernel transcribes, loop for loop, the NumPy code it replaces, which
-stays the reference; tests/test_numba.py requires the same results. This
+Each kernel computes what the NumPy code it replaces computes, which stays
+the reference; tests/test_numba.py requires the same results. Most
+transcribe that code loop for loop; where NumPy uses BLAS products, a kernel
+takes direct differences instead, which agree to rounding (k-means). This
 module is imported only when a caller asks for ``engine="numba"`` and caches
 nothing on disk, so each kernel compiles on its first call in a process.
-Parallel kernels split the work by rows whose results are independent and
-leave every sum over rows to NumPy, so the results do not depend on the
-number of threads.
+Parallel kernels split the work by rows whose results are independent; a
+sum over rows runs in one thread, in row order, or in NumPy, so the results
+do not depend on the number of threads.
 """
 
 from __future__ import annotations
@@ -45,6 +47,70 @@ def som_epoch(X, W, R, order, start, steps, s0, s1, lr, lr_end):
             for c in range(d):
                 W[u, c] += h * diff[u, c]
     return W
+
+
+CHUNK = 256  # rows per parallel task, each with its own buffer
+
+
+@njit(parallel=True, cache=False)
+def hamerly_assign(X, V, labels, lower, half):
+    """The assignment of ``kmeans``'s step with Hamerly's bounds, in place.
+
+    Each point's squared distance to its center; where that does not prove
+    the center nearest (it is not below the larger of ``half`` of its
+    center and the point's ``lower`` bound, less 1e-9), the full search,
+    which sets the label and the lower bound (the second-nearest distance).
+    Returns the squared distances to the centers. Distances are direct
+    differences summed over the features in order; the full search reads
+    the centers transposed, so the sums of all centers advance together
+    feature by feature, which vectorizes, and each keeps that order.
+    """
+    n, d = X.shape
+    k = V.shape[0]
+    VT = np.ascontiguousarray(V.T)
+    own = np.empty(n)
+    for c in prange((n + CHUNK - 1) // CHUNK):
+        sums = np.empty(k)
+        for i in range(c * CHUNK, min(n, (c + 1) * CHUNK)):
+            label = labels[i]
+            s = 0.0
+            for f in range(d):
+                t = X[i, f] - V[label, f]
+                s += t * t
+            bound = max(half[label], lower[i]) * (1.0 - 1e-9)
+            if s >= bound * bound:
+                sums[:] = 0.0
+                for f in range(d):
+                    x = X[i, f]
+                    for j in range(k):
+                        t = x - VT[f, j]
+                        sums[j] += t * t
+                best, second, label = np.inf, np.inf, 0
+                for j in range(k):
+                    if sums[j] < best:
+                        best, second, label = sums[j], best, j
+                    elif sums[j] < second:
+                        second = sums[j]
+                labels[i], lower[i], s = label, math.sqrt(second), best
+            own[i] = s
+    return own
+
+
+@njit(cache=False)
+def label_sums(X, labels, k):
+    """Per-label sums of the rows of X and the label counts, as ``_core.label_sums``.
+
+    One thread adds the rows in order, as that sparse product does.
+    """
+    n, d = X.shape
+    sums = np.zeros((k, d))
+    counts = np.zeros(k, np.int64)
+    for i in range(n):
+        label = labels[i]
+        counts[label] += 1
+        for f in range(d):
+            sums[label, f] += X[i, f]
+    return sums, counts
 
 
 @njit(cache=False)
