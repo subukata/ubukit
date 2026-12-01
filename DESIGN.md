@@ -203,6 +203,7 @@ How the principles are realized today. This section changes with the code.
   driving a generator without blocking the event loop.
 - **Numba kernels:** `_numba.py` holds the kernels behind `engine="numba"`:
   the online SOM epoch, k-means' assignment with Hamerly's bounds, the
+  memberships of FCM, EFCM (a softmin) and RCM and FCM's weights, the
   trustworthiness penalties and the expected mutual information. Each
   computes what its NumPy reference computes, most loop for loop, and
   `tests/test_numba.py` requires the same results; k-means' kernel takes

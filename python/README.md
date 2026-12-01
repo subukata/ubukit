@@ -113,9 +113,10 @@ for t in range(1, 50):
     p = run.send(X + 0.05 * t)  # the data drift; the map follows from where it is
 ```
 
-`kmeans`, `som`, `trustworthiness`, `continuity` and `ami` also take
-`engine="numba"`, which runs their loops compiled, with the same results
-(for `kmeans`, the same labels, and centers equal to rounding):
+`kmeans`, `fcm`, `efcm`, `rcm`, `som`, `trustworthiness`, `continuity` and
+`ami` also take `engine="numba"`, which runs their loops compiled, with the
+same results (for `kmeans`, the same labels; for it and the fuzzy methods,
+centers and memberships equal to rounding):
 
 ```sh
 pip install "ubukit[numba]"

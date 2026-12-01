@@ -203,7 +203,9 @@ def nearest(X: np.ndarray, C: np.ndarray, xx: np.ndarray | None = None) -> np.nd
     return out
 
 
-def softmin(C: np.ndarray, temperature: float, name: str) -> tuple[np.ndarray, float]:
+def softmin(
+    C: np.ndarray, temperature: float, name: str, kernels: ModuleType | None = None
+) -> tuple[np.ndarray, float]:
     """Memberships p_ij proportional to exp(-c_ij / T), and the sum of the rows' soft minima.
 
     The soft minimum c_min - T log sum_j exp(-(c_ij - c_min) / T) equals
@@ -213,15 +215,19 @@ def softmin(C: np.ndarray, temperature: float, name: str) -> tuple[np.ndarray, f
     division, so every exponent lies in [-inf, 0] and any T > 0, however
     small against the costs, gives finite memberships: the hard ones of its
     limit. A huge T leaves the objective, about -N T log K, beyond float64,
-    which raises an error naming the temperature (``name``).
+    which raises an error naming the temperature (``name``). With
+    ``kernels``, their loop computes the memberships.
     """
-    low = C.min(axis=1, keepdims=True)
-    P = C - low
-    with np.errstate(over="ignore"):  # exponents of -inf for a tiny T, as in the limit
-        P /= -temperature
-    np.exp(P, out=P)
-    total = P.sum(axis=1, keepdims=True)
-    P /= total
+    if kernels:
+        P, low, total = kernels.softmin(C, temperature)
+    else:
+        low = C.min(axis=1)
+        P = C - low[:, None]
+        with np.errstate(over="ignore"):  # exponents of -inf for a tiny T, as in the limit
+            P /= -temperature
+        np.exp(P, out=P)
+        total = P.sum(axis=1)
+        P /= total[:, None]
     with np.errstate(over="ignore"):
         value = float(np.sum(low) - temperature * np.sum(np.log(total)))
     if not math.isfinite(value):

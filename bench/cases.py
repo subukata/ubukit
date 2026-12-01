@@ -104,6 +104,10 @@ CASES = [
     Case("kmeans numba", "kmeans", "blobs", ("X", 10), GIVEN | NUMBA, CLUSTERING, seeded=True),
     Case("kmeans numba K=100", "kmeans", "blobs100", ("X", 100), GIVEN | NUMBA, CLUSTERING),
     Case("kmeans numba D=784", "kmeans", "latent784", ("X", 10), GIVEN | NUMBA, CLUSTERING),
+    Case("fcm numba", "fcm", "blobs", ("X", 10), GIVEN | NUMBA, CLUSTERING, seeded=True),
+    Case("fcm numba D=784", "fcm", "latent784", ("X", 10), GIVEN | HIGH_D_FCM | NUMBA, CLUSTERING),
+    Case("efcm numba", "efcm", "blobs", ("X", 10), GIVEN | {"tau": 5.0} | NUMBA, CLUSTERING),
+    Case("rcm numba", "rcm", "blobs", ("X", 10), GIVEN | {"alpha": 1.2} | NUMBA, CLUSTERING),
     Case(
         "som numba",
         "som",

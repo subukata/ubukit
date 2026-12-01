@@ -92,6 +92,43 @@ def test_kmeans_kernel_reproduces_the_reference(numba, name):
     assert_same_kmeans(ub.kmeans(X, k, engine="numba", **options), ub.kmeans(X, k, **options))
 
 
+FUZZY = [
+    (ub.fcm, {"m": 2.0}),  # NumPy's fast paths: no power, then a square
+    (ub.fcm, {"m": 1.5}),  # a square, then a power
+    (ub.fcm, {"m": 3.0}),  # a square root
+    (ub.fcm, {"m": 1.2}),
+    (ub.fcm, {"m": 40.0}),
+    (ub.efcm, {"tau": 0.5}),
+    (ub.efcm, {"tau": 1e-300}),  # exponents of -inf: the hard limit
+    (ub.rcm, {"alpha": 1.0}),
+    (ub.rcm, {"alpha": 1.3}),
+    (ub.rcm, {"alpha": 1.1, "beta": 0.5, "p": 2.0}),
+    (ub.rcm, {"alpha": 1.2, "beta": 1e-200, "p": 0.5}),
+]
+
+
+@pytest.mark.parametrize(("method", "options"), FUZZY)
+@pytest.mark.parametrize("k", [1, 4, 11])
+@pytest.mark.parametrize("start", ["k-means++", "on duplicates"])
+def test_fuzzy_kernels_reproduce_the_reference(numba, method, options, k, start):
+    X = grid_ties(k)[0]
+    # Centers started on the duplicated points: zero distances and exact ties.
+    init = X[10 : 10 + k].copy() if start == "on duplicates" else start
+    options = {"init": init, "seed": 3, "max_iter": 50} | options
+    ref, new = method(X, k, **options), method(X, k, engine="numba", **options)
+    assert (new.n_iter, new.stop_reason) == (ref.n_iter, ref.stop_reason)
+    np.testing.assert_array_equal(new.labels, ref.labels)
+    np.testing.assert_allclose(new.membership, ref.membership, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(new.centers, ref.centers, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(new.history, ref.history, rtol=1e-12, atol=0)
+
+
+def test_efcm_kernel_keeps_the_overflow_error(numba, blobs):
+    X, _ = blobs
+    with pytest.raises(ValueError, match="tau"):
+        ub.efcm(X, 3, tau=1e306, seed=0, engine="numba")
+
+
 @pytest.mark.parametrize("k", [1, 5, 12])
 def test_trustworthiness_kernel_reproduces_the_reference(numba, k):
     X, Y = grid_ties(k)
@@ -151,6 +188,8 @@ def test_parallel_kernels_do_not_depend_on_the_thread_count(numba):
     [
         lambda X: ub.som(X, (3, 3), engine="fast"),
         lambda X: ub.kmeans(X, 3, engine="numpy "),
+        lambda X: ub.fcm(X, 3, engine="numba "),
+        lambda X: ub.rcm(X, 3, engine=True),
         lambda X: ub.ami([0, 1], [0, 1], engine="cython"),
         lambda X: ub.continuity(X, X, 2, engine=None),
     ],
