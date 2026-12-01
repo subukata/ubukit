@@ -33,29 +33,55 @@ class Case:
 
 CLUSTERING = ("ari", "qe")
 GIVEN = {"init": "init"}  # the dataset's fixed initial centers
+HIGH_D_FCM = {"m": 1.2, "max_iter": 30, "tol": 0.0}
 
 CASES = [
     Case("kmeans", "kmeans", "blobs", ("X", 10), GIVEN, CLUSTERING, seeded=True),
     Case("kmeans overlap", "kmeans", "overlap", ("X", 10), GIVEN, CLUSTERING, seeded=True),
     Case("kmeans noise", "kmeans", "noise", ("X", 10), GIVEN, ("qe",), seeded=True),
     Case("kmeans K=100", "kmeans", "blobs100", ("X", 100), GIVEN, CLUSTERING, seeded=True),
+    Case("kmeans D=64", "kmeans", "latent64", ("X", 10), GIVEN, CLUSTERING, seeded=True),
+    Case("kmeans D=784", "kmeans", "latent784", ("X", 10), GIVEN, CLUSTERING, seeded=True),
     Case("fcm", "fcm", "blobs", ("X", 10), GIVEN, CLUSTERING, seeded=True),
     Case("fcm overlap", "fcm", "overlap", ("X", 10), GIVEN, CLUSTERING, seeded=True),
+    # m = 2 collapses the prototypes from about five dimensions on (m* = 1.48
+    # for latent784); 1.2 is below m* for both, as advised for high dimensions.
+    # A fixed number of iterations: from the given start, m = 1.2 converges
+    # over hundreds, which takes long and lets rounding move the languages apart.
+    Case("fcm D=64", "fcm", "latent64", ("X", 10), GIVEN | HIGH_D_FCM, CLUSTERING, seeded=True),
+    Case("fcm D=784", "fcm", "latent784", ("X", 10), GIVEN | HIGH_D_FCM, CLUSTERING, seeded=True),
     Case("efcm", "efcm", "blobs", ("X", 10), GIVEN | {"tau": 5.0}, CLUSTERING, seeded=True),
     Case("rcm", "rcm", "blobs", ("X", 10), GIVEN | {"alpha": 1.2}, CLUSTERING, seeded=True),
     Case("rmcm", "rmcm", "small", ("X", 10), GIVEN | {"delta": 3.0}, CLUSTERING, seeded=True),
     Case("batch_som", "batch_som", "blobs", ("X", (10, 10)), {"epochs": 20}),
+    Case("batch_som D=784", "batch_som", "latent784", ("X", (10, 10)), {"epochs": 5}),
+    Case("batch_som 30x30", "batch_som", "small", ("X", (30, 30)), {"epochs": 10}),
     Case(
         "som", "som", "small", ("X", (10, 10)), {"epochs": 2, "seed": 0}, parity=False, seeded=True
     ),
     # A large map: memory or time that grows with the square of the units shows here.
     Case("som 40x40", "som", "small", ("X", (40, 40)), {"epochs": 1, "seed": 0}, parity=False),
+    Case("som D=784", "som", "latent784", ("X", (10, 10)), {"epochs": 1, "seed": 0}, parity=False),
     Case(
         "som_olp",
         "som_olp",
         "small",
         ("X", (10, 10)),
         {"lam": 5.0, "gamma": 1.0, "max_iter": 30, "tol": 0.0},
+    ),
+    Case(
+        "som_olp D=64",
+        "som_olp",
+        "latent64",
+        ("X", (10, 10)),
+        {"lam": 5.0, "gamma": 1.0, "max_iter": 10, "tol": 0.0},
+    ),
+    Case(
+        "som_olp 20x20",
+        "som_olp",
+        "small",
+        ("X", (20, 20)),
+        {"lam": 5.0, "gamma": 1.0, "max_iter": 10, "tol": 0.0},
     ),
     Case("trustworthiness", "trustworthiness", "embed", ("X", "Y", 10), quality=("value",)),
     # A search's pattern: one Neighborhood of X scores 5 embeddings, both metrics at 3 k.
@@ -83,6 +109,15 @@ CASES = [
         parity=False,
         seeded=True,
     ),
+    # The kernel's gain over NumPy shrinks as each sample's work grows with D.
+    Case(
+        "som numba D=784",
+        "som",
+        "latent784",
+        ("X", (10, 10)),
+        {"epochs": 1, "seed": 0, "engine": "numba"},
+        parity=False,
+    ),
     Case(
         "trustworthiness numba",
         "trustworthiness",
@@ -99,6 +134,16 @@ def _blobs(n, rng, k=10, spread=5.0):
     centers = rng.uniform(-spread, spread, (k, 16))
     y = rng.permutation(np.arange(n) % k)
     X = centers[y] + rng.normal(size=(n, 16))
+    return {"X": X, "y": y, "init": X[rng.choice(n, k, replace=False)] + 0.01}
+
+
+def _latent(n, rng, d, k=10, q=8, noise=0.3):
+    """Clusters in a q-dimensional subspace, with noise in all d dimensions,
+    as images whose pixels vary together (64: 8x8 digits; 784: 28x28)."""
+    basis = np.linalg.qr(rng.normal(size=(d, q)))[0]
+    centers = rng.uniform(-5.0, 5.0, (k, q))
+    y = rng.permutation(np.arange(n) % k)
+    X = (centers[y] + rng.normal(size=(n, q))) @ basis.T + noise * rng.normal(size=(n, d))
     return {"X": X, "y": y, "init": X[rng.choice(n, k, replace=False)] + 0.01}
 
 
@@ -123,6 +168,8 @@ DATA = {
     "noise": (20_000, _noise),
     "blobs100": (20_000, lambda n, rng: _blobs(n, rng, k=100)),
     "small": (5_000, _blobs),
+    "latent64": (5_000, lambda n, rng: _latent(n, rng, 64)),
+    "latent784": (2_000, lambda n, rng: _latent(n, rng, 784)),
     "embed": (3_000, _embed),
     "labels": (1_000_000, _labels),
     "none": (0, lambda n, rng: {}),
