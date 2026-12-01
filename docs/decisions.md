@@ -5,7 +5,7 @@ reason and what was rejected; the pull requests it names hold the
 measurements and the review history. Add an entry when a pull request makes
 or changes a design decision.
 
-## 2026-12-01 Only published methods (#PR)
+## 2026-12-01 Only published methods (#135)
 
 DESIGN.md's scope admits only methods that have been published, each cited
 in `docs/algorithms.md`. *Why:* the repository and the packages are
@@ -14,7 +14,7 @@ them; and research code reads UbuKit as a reference, which needs settled
 methods. *Rejected:* a private branch or folder for methods under research
 (a second place to keep in step, one push away from disclosure).
 
-## 2026-12-01 Kernels for any method, chosen by the caller; none by size (#PR)
+## 2026-12-01 Kernels for any method, chosen by the caller; none by size (#135)
 
 DESIGN.md's principle 2 lets any method have a Numba kernel that
 reproduces its reference and is nowhere slower than it, where a large
@@ -31,7 +31,7 @@ like it in JavaScript), Numba whenever it is installed (speed that depends
 on the environment, with a hidden compilation), and a separate package or
 namespace for the kernels (two places and two APIs to keep in step).
 
-## 2026-12-01 Working from any machine (#PR)
+## 2026-12-01 Working from any machine (#135)
 
 CONTRIBUTING.md says where the next machine, agent or session finds what
 it needs: rules and reasons in the documents, the plan in the open
