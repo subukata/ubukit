@@ -5,7 +5,8 @@
  */
 import {
   argmaxRows, asData, center, checkBoolean, checkInt, checkMaxIter, checkNumber, checkScale, copyMatrix, fitted, isList, iterate, labelSums, mapMatrix,
-  matrix, MAX_SQ_NORM, named, nearest, random, rejectUnknown, schedule, shift, softmin, sqdist, startFixed, steady, tolerance, weightedMean,
+  matrix, MAX_SQ_NORM, named, nearest, random, rejectUnknown, rowSqdist, schedule, shift, softmin, sqdist, startFixed, steady, tolerance,
+  weightedMean,
 } from './core.js';
 
 /** @typedef {import('./core.js').MatrixLike} MatrixLike */
@@ -34,7 +35,7 @@ export function* som(X, grid = [10, 10], options) {
   const rand = random(seed), { data, W } = setup(X, R, init), k = R.rows, q = R.cols;
   const epoch = (data, W, _, e) => {
     const { rows: n, cols: d, data: x } = data.X, steps = epochs * n;
-    const w = W.data.slice(), diff = new Float64Array(k * d), order = Int32Array.from({ length: n }, (_, i) => i);
+    const w = W.data.slice(), dist = new Float64Array(k), order = Int32Array.from({ length: n }, (_, i) => i);
     if (shuffle) for (let i = n - 1; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1));
       [order[i], order[j]] = [order[j], order[i]];
@@ -42,12 +43,9 @@ export function* som(X, grid = [10, 10], options) {
     for (let r = 0; r < n; r++) {
       const i = order[r], f = steps > 1 ? (e * n + r) / (steps - 1) : 0;
       const sg = geometric(s0, s1, f), eta = geometric(lr, lrEnd, f);
+      rowSqdist(x, i * d, w, k, d, dist, 0);
       let bmu = 0, best = Infinity;
-      for (let j = 0; j < k; j++) {
-        let dist = 0;
-        for (let c = 0; c < d; c++) dist += (diff[j * d + c] = x[i * d + c] - w[j * d + c]) ** 2;
-        if (dist < best) best = dist, bmu = j;
-      }
+      for (let j = 0; j < k; j++) if (dist[j] < best) best = dist[j], bmu = j;
       for (let j = 0; j < k; j++) {
         // The grid differences are divided by sg before squaring: a tiny width
         // keeps h = 1 for the winner and sends the others to 0, as in the limit.
@@ -57,7 +55,8 @@ export function* som(X, grid = [10, 10], options) {
           g += t * t;
         }
         const h = eta * Math.exp(-0.5 * g);
-        for (let c = 0; c < d; c++) w[j * d + c] += h * diff[j * d + c];
+        // x - w before this unit's update: the difference its distance came from.
+        for (let c = 0; c < d; c++) w[j * d + c] += h * (x[i * d + c] - w[j * d + c]);
       }
     }
     return { V: { data: w, rows: k, cols: d }, state: null, value: null };
