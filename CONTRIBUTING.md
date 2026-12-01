@@ -85,9 +85,11 @@ where it computes the same quantity, scikit-learn, and reports time
 
 Long runs hold development up, so measure only what the question needs:
 the cases a change affects (`--only`) at the sizes that decide it. Every
-case takes about four minutes at sizes s and m with `--baseline`, and much
+case takes six to seven minutes at sizes s and m with `--baseline`, and much
 longer at l, where the cases quadratic in N dominate; run that only when
-the question needs it, such as how the time grows with N.
+the question needs it, such as how the time grows with N. Iterative cases
+run a fixed number of iterations where convergence would be slow, so that
+a run stays short and its time is the cost per iteration.
 
 `--compare` alternates the two trees in ABBA order and says "faster" or
 "slower" only when the samples do not overlap and the medians differ by at
