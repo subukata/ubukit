@@ -18,6 +18,8 @@ import math
 import numpy as np
 from numba import njit, prange
 
+TINY = float(np.finfo(np.float64).tiny)  # as _core.TINY, a compile-time constant
+
 
 @njit(cache=False)
 def _row_sqdist(X, i, W, out):
@@ -148,6 +150,96 @@ def label_sums(X, labels, k):
         for f in range(d):
             sums[label, f] += X[i, f]
     return sums, counts
+
+
+@njit(cache=False)
+def fcm_memberships(D, m):
+    """FCM's memberships for the squared distances D, as ``_cluster._fcm``.
+
+    Each row's ratios d_min / d (d clipped at the smallest normal number) to
+    the power 1/(m - 1), normalized. Returns them with each row's d_min and
+    the sum that normalized it, from which NumPy computes the objective.
+    """
+    n, k = D.shape
+    U, low, total = np.empty((n, k)), np.empty(n), np.empty(n)
+    e = 1.0 / (m - 1.0)
+    for i in prange(n):
+        d_min = np.inf
+        for j in range(k):
+            d_min = min(d_min, max(D[i, j], TINY))
+        s = 0.0
+        for j in range(k):
+            u = d_min / max(D[i, j], TINY)
+            # NumPy's fast paths for these exponents: m = 2, 1.5 and 3.
+            u = u if e == 1.0 else u * u if e == 2.0 else math.sqrt(u) if e == 0.5 else u**e
+            U[i, j] = u
+            s += u
+        for j in range(k):
+            U[i, j] /= s
+        low[i], total[i] = d_min, s
+    return U, low, total
+
+
+@njit(cache=False)
+def fcm_weights(U, scale, m):
+    """The weights of FCM's update, (U / scale)^m, for the column maxima ``scale``."""
+    n, k = U.shape
+    W = np.empty((n, k))
+    for i in prange(n):
+        for j in range(k):
+            w = U[i, j] / scale[j]
+            W[i, j] = w * w if m == 2.0 else w**m  # NumPy's fast path
+    return W
+
+
+@njit(cache=False)
+def softmin(C, temperature):
+    """The memberships of ``_core.softmin`` for the costs C, by rows.
+
+    Returns them with each row's minimum and the sum that normalized it, from
+    which NumPy computes the objective.
+    """
+    n, k = C.shape
+    P, low, total = np.empty((n, k)), np.empty(n), np.empty(n)
+    for i in prange(n):
+        c_min = np.inf
+        for j in range(k):
+            c_min = min(c_min, C[i, j])
+        s = 0.0
+        for j in range(k):
+            p = math.exp((C[i, j] - c_min) / -temperature)
+            P[i, j] = p
+            s += p
+        for j in range(k):
+            P[i, j] /= s
+        low[i], total[i] = c_min, s
+    return P, low, total
+
+
+@njit(cache=False)
+def rcm_memberships(D, alpha, beta, p):
+    """RCM's memberships for the squared distances D, as ``_cluster._rcm``.
+
+    An equal share of each cluster within the row's radius
+    ((alpha d_min)^p + beta^p)^(1/p), computed in scaled form.
+    """
+    n, k = D.shape
+    U = np.empty((n, k))
+    for i in prange(n):
+        d_min = np.inf
+        for j in range(k):
+            d_min = min(d_min, math.sqrt(D[i, j]))
+        a = alpha * d_min
+        large, small = max(a, beta), min(a, beta)
+        ratio = small / large if large > 0 else 0.0
+        radius = large * (1.0 + ratio**p) ** (1.0 / p)
+        count = 0
+        for j in range(k):
+            if math.sqrt(D[i, j]) <= radius:
+                count += 1
+        for j in range(k):
+            U[i, j] = (1.0 if math.sqrt(D[i, j]) <= radius else 0.0) / count
+    return U
 
 
 @njit(cache=False)

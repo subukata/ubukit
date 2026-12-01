@@ -5,6 +5,23 @@ reason and what was rejected; the pull requests it names hold the
 measurements and the review history. Add an entry when a pull request makes
 or changes a design decision.
 
+## 2026-12-01 Numba engines for FCM, EFCM and RCM, in one thread (#141)
+
+`fcm`, `efcm` and `rcm` take `engine="numba"`: one compiled pass over the
+rows replaces the NumPy passes that turn the (BLAS) distances into
+memberships, and FCM's weights, with NumPy's fast paths for the exponents
+1, 2 and 0.5; the distances, the weighted means and the sums over rows stay
+NumPy's. The results equal NumPy's to rounding (row sums of 8 or more
+differ in order, and NumPy's `exp` is its own). *Why:* 1.0-1.8x on all
+threads and on one, slower nowhere; the gain is the passes saved, largest
+for FCM in low dimensions. *Rejected:* the same kernels in parallel, which
+were 6x faster alone but made the next BLAS product up to 40x slower:
+Numba's OpenMP threads keep spinning after a loop and OpenBLAS's threads
+wait for the cores (FCM at D = 784 took 2.4x NumPy's time; a threading
+layer or wait policy fixes it, but those are the user's settings); kernels
+fusing the distances and weighted sums (slower than BLAS in one thread at
+high D, and parallel sums need a fixed order).
+
 ## 2026-12-01 The online SOM's kernel: four units per pass (#144)
 
 `som_epoch` computes a sample's distances to the units four at a time, then

@@ -12,6 +12,10 @@ versions keep the API and change results only to fix bugs, listed under
 - `kmeans` takes `engine="numba"` in Python: the assignment runs as a
   compiled loop, in parallel, with the same labels and iterations as NumPy
   and centers and history equal to rounding.
+- `fcm`, `efcm` and `rcm` take `engine="numba"` in Python: their
+  memberships (and FCM's weights) are computed in one compiled pass over
+  the rows instead of several NumPy passes, with results equal to NumPy's
+  to rounding.
 
 ## 0.3.0 (2026-10-19)
 

@@ -165,6 +165,7 @@ def fcm(
     max_iter: int | None = 300,
     tol: float = 1e-6,
     seed: int | None = None,
+    engine: Engine = "numpy",
 ) -> Steps:
     """Fuzzy c-means (Bezdek).
 
@@ -173,9 +174,12 @@ def fcm(
     stable path. Stops when no center moves more than ``tol`` times the RMS
     radius of X. In high dimensions a large m (from about D/(D-2) for
     isotropic data) can draw every center to the mean of X; see "Degenerate
-    solutions" in docs/algorithms.md.
+    solutions" in docs/algorithms.md. ``engine="numba"`` computes the
+    memberships and the update's weights in compiled loops, in parallel
+    (``pip install 'ubukit[numba]'``), from the same distances, so the results
+    equal NumPy's to rounding.
     """
-    assign, update = _fcm(m)
+    assign, update = _fcm(m, numba_kernels(engine))
     max_iter, tol = check_max_iter(max_iter), check_float(tol, "tol", 0.0)
     data, V = start(X, k, init, seed)
     step = lloyd(assign, update)
@@ -189,11 +193,14 @@ def apply_fcm(X: ArrayLike, centers: ArrayLike, *, m: float) -> Steps:
     return (yield from _applied(X, centers, assign))
 
 
-def _fcm(m: float) -> tuple[Assign, Update]:
-    """FCM's assignment and update for the fuzzifier m."""
+def _fcm(m: float, kernels: ModuleType | None = None) -> tuple[Assign, Update]:
+    """FCM's assignment and update for the fuzzifier m (``kernels``: compiled)."""
     m = check_float(m, "m", 1.0, strict=True)
 
     def assign(_, D):
+        if kernels:
+            U, d_min, total = kernels.fcm_memberships(D, m)
+            return U, float(d_min @ total ** (1.0 - m))
         # (d_min / d)^(2/(m-1)), normalized: the softmax of -log d^2 / (m - 1)
         # without logarithms or exponentials (none at all for m = 2).
         D = np.maximum(D, TINY)
@@ -209,7 +216,9 @@ def _fcm(m: float) -> tuple[Assign, Update]:
     def update(data, U, V):
         # Scaling each column by its maximum leaves the means unchanged and
         # keeps u^m from underflowing to all zeros for large m.
-        return weighted_mean(data.X, (U / np.maximum(U.max(axis=0), TINY)) ** m, V)
+        scale = np.maximum(U.max(axis=0), TINY)
+        W = kernels.fcm_weights(U, scale, m) if kernels else (U / scale) ** m
+        return weighted_mean(data.X, W, V)
 
     return assign, update
 
@@ -223,14 +232,18 @@ def efcm(
     max_iter: int | None = 300,
     tol: float = 1e-6,
     seed: int | None = None,
+    engine: Engine = "numpy",
 ) -> Steps:
     """Entropy-regularized fuzzy c-means (Miyamoto).
 
     Minimizes sum u d^2 + tau * sum u log u, giving u_ic = softmax_c(-d_ic^2 / tau).
     A tau of at least twice the largest variance of X can draw every center to
     the mean of X; see "Degenerate solutions" in docs/algorithms.md.
+    ``engine="numba"`` computes the memberships in a compiled loop, in
+    parallel (``pip install 'ubukit[numba]'``), from the same distances, so
+    the results equal NumPy's to rounding.
     """
-    assign = _efcm(tau)
+    assign = _efcm(tau, numba_kernels(engine))
     max_iter, tol = check_max_iter(max_iter), check_float(tol, "tol", 0.0)
     data, V = start(X, k, init, seed)
     step = lloyd(assign)
@@ -243,10 +256,10 @@ def apply_efcm(X: ArrayLike, centers: ArrayLike, *, tau: float) -> Steps:
     return (yield from _applied(X, centers, _efcm(tau)))
 
 
-def _efcm(tau: float) -> Assign:
-    """EFCM's assignment for the temperature tau."""
+def _efcm(tau: float, kernels: ModuleType | None = None) -> Assign:
+    """EFCM's assignment for the temperature tau (``kernels``: compiled)."""
     tau = check_float(tau, "tau", 0.0, strict=True)
-    return lambda _, D: softmin(D, tau, "tau")
+    return lambda _, D: softmin(D, tau, "tau", kernels)
 
 
 def rcm(
@@ -259,14 +272,17 @@ def rcm(
     init: Init = "k-means++",
     max_iter: int | None = 300,
     seed: int | None = None,
+    engine: Engine = "numpy",
 ) -> Steps:
     """Rough c-means; ``p != 1`` gives the extended ExRCM.
 
     Cluster c is admissible for x_i when d_ic^p <= (alpha d_i,min)^p + beta^p,
     and x_i shares unit membership equally among its admissible clusters.
-    Stops at a fixed point of the memberships.
+    Stops at a fixed point of the memberships. ``engine="numba"`` computes
+    the memberships in a compiled loop, in parallel (``pip install
+    'ubukit[numba]'``), from the same distances.
     """
-    assign = _rcm(alpha, beta, p)
+    assign = _rcm(alpha, beta, p, numba_kernels(engine))
     max_iter = check_max_iter(max_iter)
     data, V = start(X, k, init, seed)
     step = lloyd(assign)
@@ -279,13 +295,15 @@ def apply_rcm(X: ArrayLike, centers: ArrayLike, *, alpha: float, beta: float, p:
     return (yield from _applied(X, centers, _rcm(alpha, beta, p)))
 
 
-def _rcm(alpha: float, beta: float, p: float) -> Assign:
-    """RCM's assignment: an equal share of each admissible cluster."""
+def _rcm(alpha: float, beta: float, p: float, kernels: ModuleType | None = None) -> Assign:
+    """RCM's assignment: an equal share of each admissible cluster (``kernels``: compiled)."""
     alpha = check_float(alpha, "alpha", 1.0)
     beta = check_float(beta, "beta", 0.0)
     p = check_float(p, "p", 0.0, strict=True)
 
     def assign(_, D):
+        if kernels:
+            return kernels.rcm_memberships(D, alpha, beta, p), None
         d = np.sqrt(D)
         a = alpha * d.min(axis=1, keepdims=True)
         # radius = ((alpha d_min)^p + beta^p)^(1/p), scaled to avoid under/overflow.
