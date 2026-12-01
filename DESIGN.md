@@ -84,16 +84,25 @@ Each principle states a rule and the failure it prevents.
    its bugs; a test seen failing before the fix is known to test the bug.
 7. **Speed from algorithms, measured.** Algorithmic gains (BLAS products,
    sparse matrices, separable kernels, partial sorts, pruned sums) come
-   before compiled kernels. Targets: Python within the same order as
-   scikit-learn, JavaScript within an order of magnitude of Python, both
-   measured with `bench/run.py`. The reference is what every user gets, so
-   it must be fast on its own, at every size: a speedup is measured at the
-   benchmark's sizes and may be slower at none of them. One that adds code
-   to the reference needs a clear measured gain (as a rule of thumb, 1.5x
-   on the affected case); one that adds no code need only not be slower.
+   before compiled kernels. What can be settled before measuring is settled
+   by design: each method has the time and memory of the best algorithm
+   known for it (an iteration of the standard step takes O(NKD) time and
+   O(NK) memory, and O(N^2) appears only where the method is defined by
+   all pairs, as `rmcm`'s graph and the neighborhood metrics are), and each
+   language's hot loops use its fastest means (BLAS products in Python;
+   in JavaScript, loops that keep several independent sums in flight).
+   The rest is measured against the code before the change, with
+   `bench/run.py --compare`: the reference is what every user gets, so a
+   speedup may be slower at none of the benchmark's sizes. One that adds
+   code to the reference needs a clear measured gain (as a rule of thumb,
+   1.5x on the affected case); one that adds no code need only not be
+   slower. scikit-learn, the textbook code and the other language appear in
+   the benchmark's tables to show where a method stands, not as thresholds.
    *Why:* an algorithmic gain helps every implementation at once, and an
    unmeasured optimization is usually complexity without benefit; a gain
-   at one size bought with a loss at another only moves the problem.
+   at one size bought with a loss at another only moves the problem. A
+   ratio to other code ("within an order of magnitude") can be checked only
+   after the fact and says nothing about what to build.
 8. **A short, closed supply chain.** CI actions are pinned to commit SHAs
    and get the least permissions; dependency install scripts do not run;
    new releases of the actions and dependencies are taken only once they are
