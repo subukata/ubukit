@@ -11,9 +11,9 @@ or changes a design decision.
 at a time, then two, then one, and `sqdist`, `nearest`, k-means' full search
 and the online SOM use it: the four sums advance together instead of each
 waiting on its own last addition, while each still runs over the features
-in order, so every result is the same bit for bit. *Why:* 1.1-1.5x on the
-methods at sizes s and m and up to 1.9x on the loop, slower at no K or D
-measured (1-100 and 2-784). *Rejected:* splitting one sum into four (#45:
+in order, so every result is the same bit for bit. *Why:* up to 1.5x on
+the methods at sizes s and m and up to 1.9x on the loop, slower at no K or
+D measured (1-100 and 2-784). *Rejected:* splitting one sum into four (#45:
 little gain, and other bits), and the same blocking for the weighted means,
 whose gathering of nonzero weights made them up to 2.4x slower for small K
 and D.
