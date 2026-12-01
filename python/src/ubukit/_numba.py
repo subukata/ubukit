@@ -22,32 +22,69 @@ TINY = float(np.finfo(np.float64).tiny)  # as _core.TINY, a compile-time constan
 
 
 @njit(cache=False)
+def _row_sqdist(X, i, W, out):
+    """Squared distances from row i of X to every row of W, into ``out``.
+
+    One pass over the row serves four rows of W, then two, then one: their
+    sums advance side by side instead of each waiting on its last addition,
+    and each still runs over the features in order, so the distances are
+    those of one row at a time, bit for bit.
+    """
+    k, d = W.shape
+    u = 0
+    while u + 4 <= k:
+        a0 = a1 = a2 = a3 = 0.0
+        for c in range(d):
+            x = X[i, c]
+            t0, t1, t2, t3 = x - W[u, c], x - W[u + 1, c], x - W[u + 2, c], x - W[u + 3, c]
+            a0 += t0 * t0
+            a1 += t1 * t1
+            a2 += t2 * t2
+            a3 += t3 * t3
+        out[u], out[u + 1], out[u + 2], out[u + 3] = a0, a1, a2, a3
+        u += 4
+    if u + 2 <= k:
+        a0 = a1 = 0.0
+        for c in range(d):
+            x = X[i, c]
+            t0, t1 = x - W[u, c], x - W[u + 1, c]
+            a0 += t0 * t0
+            a1 += t1 * t1
+        out[u], out[u + 1] = a0, a1
+        u += 2
+    if u < k:
+        a0 = 0.0
+        for c in range(d):
+            t0 = X[i, c] - W[u, c]
+            a0 += t0 * t0
+        out[u] = a0
+
+
+@njit(cache=False)
 def som_epoch(X, W, R, order, start, steps, s0, s1, lr, lr_end):
     """One epoch of ``som``: update the prototypes W by the samples in ``order``."""
     d = X.shape[1]
     k, q = R.shape
     W = W.copy()
-    diff = np.empty((k, d))
+    dist = np.empty(k)
     for j in range(order.shape[0]):
         i = order[j]
         f = (start + j) / (steps - 1) if steps > 1 else 0.0
         s, eta = s0 ** (1.0 - f) * s1**f, lr ** (1.0 - f) * lr_end**f
+        _row_sqdist(X, i, W, dist)
         bmu, best = 0, np.inf
         for u in range(k):
-            dist = 0.0
-            for c in range(d):
-                diff[u, c] = X[i, c] - W[u, c]
-                dist += diff[u, c] * diff[u, c]
-            if dist < best:
-                bmu, best = u, dist
+            if dist[u] < best:
+                bmu, best = u, dist[u]
         for u in range(k):
             g = 0.0
             for c in range(q):
                 t = (R[u, c] - R[bmu, c]) / s
                 g += t * t
             h = eta * math.exp(-0.5 * g)
+            # x - w before this unit's update: the difference its distance came from.
             for c in range(d):
-                W[u, c] += h * diff[u, c]
+                W[u, c] += h * (X[i, c] - W[u, c])
     return W
 
 
