@@ -34,6 +34,7 @@ class Case:
 CLUSTERING = ("ari", "qe")
 GIVEN = {"init": "init"}  # the dataset's fixed initial centers
 HIGH_D_FCM = {"m": 1.2, "max_iter": 30, "tol": 0.0}
+NUMBA = {"engine": "numba"}
 
 CASES = [
     Case("kmeans", "kmeans", "blobs", ("X", 10), GIVEN, CLUSTERING, seeded=True),
@@ -100,6 +101,9 @@ CASES = [
     Case("ami", "ami", "labels", ("a", "b"), quality=("value",)),
     Case("tpe", "tpe_sphere", "none", (200,), {"seed": 0}, ("value",), parity=False),
     # Python's compiled kernels (engine="numba"); only Python runs these.
+    Case("kmeans numba", "kmeans", "blobs", ("X", 10), GIVEN | NUMBA, CLUSTERING, seeded=True),
+    Case("kmeans numba K=100", "kmeans", "blobs100", ("X", 100), GIVEN | NUMBA, CLUSTERING),
+    Case("kmeans numba D=784", "kmeans", "latent784", ("X", 10), GIVEN | NUMBA, CLUSTERING),
     Case(
         "som numba",
         "som",

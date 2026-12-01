@@ -202,12 +202,15 @@ How the principles are realized today. This section changes with the code.
   `rowSqdist` (several centers per pass over a row), with `runAsync`
   driving a generator without blocking the event loop.
 - **Numba kernels:** `_numba.py` holds the kernels behind `engine="numba"`:
-  the online SOM epoch, the trustworthiness penalties and the expected mutual
-  information, the loops that NumPy cannot vectorize. Each transcribes its
-  NumPy reference loop for loop and `tests/test_numba.py` requires the same
-  results. The module is imported on first use and caches nothing on disk;
-  the parallel kernels split the work by independent rows and leave sums to
-  NumPy, so results do not depend on the thread count.
+  the online SOM epoch, k-means' assignment with Hamerly's bounds, the
+  trustworthiness penalties and the expected mutual information. Each
+  computes what its NumPy reference computes, most loop for loop, and
+  `tests/test_numba.py` requires the same results; k-means' kernel takes
+  direct differences where NumPy takes BLAS products, so its labels are the
+  same and its centers equal to rounding. The module is imported on first
+  use and caches nothing on disk; the parallel kernels split the work by
+  independent rows, and a sum over rows runs in one thread, in row order,
+  or in NumPy, so results do not depend on the thread count.
 - **Cross-language reference:** `fixtures/generate.py` writes Python's public
   names and results to `fixtures/fixtures.json` (one case per line); the
   JavaScript tests check the names and reproduce the results.

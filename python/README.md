@@ -113,8 +113,9 @@ for t in range(1, 50):
     p = run.send(X + 0.05 * t)  # the data drift; the map follows from where it is
 ```
 
-`som`, `trustworthiness`, `continuity` and `ami` also take `engine="numba"`,
-which runs their loops compiled, with the same results:
+`kmeans`, `som`, `trustworthiness`, `continuity` and `ami` also take
+`engine="numba"`, which runs their loops compiled, with the same results
+(for `kmeans`, the same labels, and centers equal to rounding):
 
 ```sh
 pip install "ubukit[numba]"
@@ -126,8 +127,8 @@ ub.trustworthiness(X, m.embedding, k=5, engine="numba")
 ```
 
 Each kernel compiles on its first call in a process. The parallel ones
-(trustworthiness, continuity, ami) use every core unless `NUMBA_NUM_THREADS`
-limits them; their results do not depend on it.
+(kmeans, trustworthiness, continuity, ami) use every core unless
+`NUMBA_NUM_THREADS` limits them; their results do not depend on it.
 
 Worked uses: <https://github.com/subukata/ubukit/blob/v0.3.0/docs/recipes.md>.
 A JavaScript package with the same API in camelCase is available as `ubukit` on npm.
