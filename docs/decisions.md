@@ -5,6 +5,18 @@ reason and what was rejected; the pull requests it names hold the
 measurements and the review history. Add an entry when a pull request makes
 or changes a design decision.
 
+## 2026-12-01 The online SOM's kernel: four units per pass (#144)
+
+`som_epoch` computes a sample's distances to the units four at a time, then
+two, then one, as JavaScript's `rowSqdist` (#138) does, and recomputes
+x - w in the update instead of storing it; every epoch is the same bit for
+bit. *Why:* 1.15-1.37x at D = 784 and the same at D = 16 on the benchmark,
+1.6x on the epoch alone at D = 784. *Rejected:* the prototypes transposed
+for the epoch, (D, K), which vectorizes across units (2.7x at D = 784 and
+K = 100) but was up to 1.5x slower for maps of up to four units, where the
+unit loop is too short; choosing the layout by K would be a path chosen by
+size.
+
 ## 2026-12-01 A Numba engine for k-means (#140)
 
 `kmeans(..., engine="numba")` runs Hamerly's assignment as a compiled loop
