@@ -84,7 +84,8 @@ where it computes the same quantity, scikit-learn, and reports time
 | What does UbuKit gain over the textbook code? | `python bench/run.py --baseline` |
 
 Long runs hold development up, so measure only what the question needs:
-the cases a change affects (`--only`) at the sizes that decide it. Every
+the cases a change affects (`--only`), in the languages it touches
+(`--impl python`, say, for a Python kernel), at the sizes that decide it. Every
 case takes six to seven minutes at sizes s and m with `--baseline`, and much
 longer at l, where the cases quadratic in N dominate; run that only when
 the question needs it, such as how the time grows with N. Iterative cases
