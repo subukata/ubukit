@@ -5,6 +5,19 @@ reason and what was rejected; the pull requests it names hold the
 measurements and the review history. Add an entry when a pull request makes
 or changes a design decision.
 
+## 2026-12-01 A Numba engine for SOM-OLP (#143)
+
+`som_olp(..., engine="numba")` adds the latent costs gamma ||v_i - r_j||^2
+in one pass over the rows (each latent position, then its Gram distances to
+the units, clipped as `sqdist` clips them) and computes the memberships with
+#141's softmin; the data distances and the weighted means stay NumPy's, and
+the results equal NumPy's to rounding. Not `apply.som_olp`, as no `apply`
+takes an engine. *Why:* 1.1-1.6x on all threads and on one, slower nowhere;
+the latent costs take a third of NumPy's time, the softmin is bound by
+`exp`, where NumPy's vectorized one is as fast as a compiled scalar loop.
+*Rejected:* a parallel kernel (as #141: OpenMP threads spinning beside
+BLAS).
+
 ## 2026-12-01 Numba engines for FCM, EFCM and RCM, in one thread (#141)
 
 `fcm`, `efcm` and `rcm` take `engine="numba"`: one compiled pass over the

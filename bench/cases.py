@@ -35,6 +35,8 @@ CLUSTERING = ("ari", "qe")
 GIVEN = {"init": "init"}  # the dataset's fixed initial centers
 HIGH_D_FCM = {"m": 1.2, "max_iter": 30, "tol": 0.0}
 NUMBA = {"engine": "numba"}
+OLP30 = {"lam": 5.0, "gamma": 1.0, "max_iter": 30, "tol": 0.0}
+OLP10 = OLP30 | {"max_iter": 10}
 
 CASES = [
     Case("kmeans", "kmeans", "blobs", ("X", 10), GIVEN, CLUSTERING, seeded=True),
@@ -68,21 +70,21 @@ CASES = [
         "som_olp",
         "small",
         ("X", (10, 10)),
-        {"lam": 5.0, "gamma": 1.0, "max_iter": 30, "tol": 0.0},
+        OLP30,
     ),
     Case(
         "som_olp D=64",
         "som_olp",
         "latent64",
         ("X", (10, 10)),
-        {"lam": 5.0, "gamma": 1.0, "max_iter": 10, "tol": 0.0},
+        OLP10,
     ),
     Case(
         "som_olp 20x20",
         "som_olp",
         "small",
         ("X", (20, 20)),
-        {"lam": 5.0, "gamma": 1.0, "max_iter": 10, "tol": 0.0},
+        OLP10,
     ),
     Case("trustworthiness", "trustworthiness", "embed", ("X", "Y", 10), quality=("value",)),
     # A search's pattern: one Neighborhood of X scores 5 embeddings, both metrics at 3 k.
@@ -108,6 +110,8 @@ CASES = [
     Case("fcm numba D=784", "fcm", "latent784", ("X", 10), GIVEN | HIGH_D_FCM | NUMBA, CLUSTERING),
     Case("efcm numba", "efcm", "blobs", ("X", 10), GIVEN | {"tau": 5.0} | NUMBA, CLUSTERING),
     Case("rcm numba", "rcm", "blobs", ("X", 10), GIVEN | {"alpha": 1.2} | NUMBA, CLUSTERING),
+    Case("som_olp numba", "som_olp", "small", ("X", (10, 10)), OLP30 | NUMBA),
+    Case("som_olp numba 20x20", "som_olp", "small", ("X", (20, 20)), OLP10 | NUMBA),
     Case(
         "som numba",
         "som",
