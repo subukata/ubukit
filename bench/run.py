@@ -50,6 +50,7 @@ THREAD_VARIABLES = (
     "NUMBA_NUM_THREADS",
 )
 MIN_EFFECT = 0.05
+IMPLS = ("python", "javascript", "scikit-learn")
 
 
 def main() -> None:
@@ -91,9 +92,9 @@ def main() -> None:
 
 def _measure(runner, size, cases, fields, seeds, opts) -> list[dict]:
     impls = {
-        "python": runner.work("python", ROOT, size, cases, opts.repeat, seeds, memory=True),
-        "javascript": runner.work("javascript", ROOT, size, cases, opts.repeat, seeds),
-        "scikit-learn": runner.work("scikit-learn", ROOT, size, cases, opts.repeat, seeds),
+        impl: runner.work(impl, ROOT, size, cases, opts.repeat, seeds, memory=impl == "python")
+        for impl in IMPLS
+        if impl in opts.impl
     }
     if opts.baseline:
         impls["baseline"] = runner.work("baseline", ROOT, size, cases, min(opts.repeat, 3), None)
@@ -117,7 +118,7 @@ def _compare(runner, size, cases, fields, base, opts) -> list[dict]:
     for r in range(opts.rounds):
         # ABBA order cancels slow drifts of the machine.
         for tree in (("base", base), ("new", ROOT))[:: 1 if r % 2 == 0 else -1]:
-            for impl in ("python", "javascript"):
+            for impl in [i for i in ("python", "javascript") if i in opts.impl]:
                 results = runner.work(impl, tree[1], size, cases, opts.repeat, None)
                 for name, result in results.items():
                     entry = samples.setdefault((name, impl, tree[0]), {"seconds": []})
@@ -398,8 +399,15 @@ def _parse():
     parser.add_argument("--threads", type=int, help="BLAS and Numba threads in Python")
     parser.add_argument("--check", action="store_true", help="fail if the languages disagree")
     parser.add_argument("--json", metavar="PATH", help="also write all samples as JSON")
+    impls = ", ".join(IMPLS)
+    parser.add_argument("--impl", default=",".join(IMPLS), help=f"comma-separated, from {impls}")
     parser.add_argument("--baseline", action="store_true", help="also time bench/baseline.py")
     opts = parser.parse_args()
+    opts.impl = opts.impl.split(",")
+    if not set(opts.impl) <= set(IMPLS):
+        parser.error(f"--impl takes {impls}")
+    if opts.check and not {"python", "javascript"} <= set(opts.impl):
+        parser.error("--check compares Python with JavaScript")
     if opts.baseline and (opts.quality or opts.compare or "l" in opts.size.split(",")):
         # The textbook code holds dense (N, N) arrays and supports only the given starts.
         parser.error("--baseline times the fixed work at sizes up to m")
