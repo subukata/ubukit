@@ -15,6 +15,7 @@ import platform
 import sys
 import time
 import tracemalloc
+from importlib import metadata
 from pathlib import Path
 
 
@@ -58,9 +59,13 @@ def main(request_path: str) -> None:
         results[case["name"]] = entry
     pools = threadpoolctl.threadpool_info()
     blas = sorted({f"{i['internal_api']} x{i['num_threads']}" for i in pools})
+    try:
+        numba = f"Numba {metadata.version('numba')}"
+    except metadata.PackageNotFoundError:
+        numba = "no Numba"
     env = {
         "runtime": f"Python {platform.python_version()}, NumPy {np.__version__},"
-        f" SciPy {scipy.__version__}, BLAS {', '.join(blas) or 'unknown'}",
+        f" SciPy {scipy.__version__}, {numba}, BLAS {', '.join(blas) or 'unknown'}",
         "module": str(Path(ub.__file__).parent),
     }
     print(json.dumps({"env": env, "results": results}))

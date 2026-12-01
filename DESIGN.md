@@ -17,6 +17,10 @@ JavaScript:
   continuity);
 - hyperparameter search for them (TPE).
 
+It carries only methods that have been published, each cited in
+`docs/algorithms.md`: a method still being researched is developed outside
+this public repository and comes here once it is published.
+
 Out of scope: density-based, hierarchical or spectral clustering, neural
 networks, data loading and preprocessing, plotting, and GPUs.
 
@@ -32,16 +36,23 @@ Each principle states a rule and the failure it prevents.
    then weighted means), so a new method is usually just a membership rule.
    *Why:* stopping rules, histories and cancellation written per method drift
    apart and each needs its own tests; one loop gets them right once.
-2. **One definition per algorithm, at most one accelerated kernel.**
-   Vectorized NumPy/SciPy is the reference in Python, plain loops in
-   JavaScript. An optional Numba kernel may replace a hot step when the
-   benchmark shows a large gain; it must reproduce the reference iterates,
-   pass the same tests and be chosen explicitly per call. Nothing is selected
-   automatically by library versions, CPU models, data ranges or installed
-   packages, and there are no other backends (no WASM, no GPU).
+2. **One definition per algorithm; compiled kernels only when the caller
+   asks.** Vectorized NumPy/SciPy is the reference in Python, plain loops in
+   JavaScript. Any method may also have a Numba kernel for its hot steps,
+   used when a call asks for it (`engine="numba"`); it must reproduce the
+   reference iterates, pass the same tests and, once compiled, be no slower
+   than the reference at any benchmark size (compiling, on its first call
+   in a process, takes up to a few seconds). Nothing is selected
+   automatically: not by the size or range of the data, library versions,
+   CPU models or installed packages; and there are no other backends (no
+   WASM, no GPU).
    *Why:* every extra path is a second implementation that can silently
    disagree with the first; the code this library replaced had several, and
-   no test could tell which one was right.
+   no test could tell which one was right. A kernel that the tests hold to
+   its reference, and that only the caller turns on, gives compiled speed
+   without that risk, and a user without Numba loses only time. A path
+   chosen by data size must be right and fast on both sides of its
+   threshold, and makes speed hard to predict.
 3. **One numerical contract.** Inputs are finite float64 data of ordinary
    scale (standardize first; the bounds are in `docs/algorithms.md`).
    Stability comes from the formulation (centering, log-domain softmax,
@@ -75,11 +86,14 @@ Each principle states a rule and the failure it prevents.
    sparse matrices, separable kernels, partial sorts, pruned sums) come
    before compiled kernels. Targets: Python within the same order as
    scikit-learn, JavaScript within an order of magnitude of Python, both
-   measured with `bench/run.py`. A speedup that adds code needs a clear
-   measured gain (as a rule of thumb, 1.5x on the affected case); one that
-   adds no code need only not be slower.
+   measured with `bench/run.py`. The reference is what every user gets, so
+   it must be fast on its own, at every size: a speedup is measured at the
+   benchmark's sizes and may be slower at none of them. One that adds code
+   to the reference needs a clear measured gain (as a rule of thumb, 1.5x
+   on the affected case); one that adds no code need only not be slower.
    *Why:* an algorithmic gain helps every implementation at once, and an
-   unmeasured optimization is usually complexity without benefit.
+   unmeasured optimization is usually complexity without benefit; a gain
+   at one size bought with a loss at another only moves the problem.
 8. **A short, closed supply chain.** CI actions are pinned to commit SHAs
    and get the least permissions; dependency install scripts do not run;
    new releases of the actions and dependencies are taken only once they are
