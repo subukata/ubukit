@@ -43,8 +43,10 @@ bump them in pull requests of their own.
   below. A new algorithm also gets a case in `bench/cases.py`.
 - A change to a loop that has a Numba kernel (`python/src/ubukit/_numba.py`)
   changes the kernel too; `tests/test_numba.py` fails until they agree. A
-  new kernel needs a large measured gain over NumPy on few cores as well as
-  many, a test against its reference there, and a "numba" benchmark case.
+  new kernel needs a test against its reference there, a "numba" benchmark
+  case, and measurements at every size, on one thread (`--threads 1`) and
+  on all, showing that once compiled it is nowhere slower than NumPy (the
+  benchmark times calls after a warm-up, which compiles the kernels).
 - A design decision (a new principle, an exception to one, a choice between
   approaches) gets an entry in `docs/decisions.md`: the decision, why, and
   what was rejected, in a few lines, the measurements left in the pull
@@ -81,12 +83,21 @@ where it computes the same quantity, scikit-learn, and reports time
 | How does the time grow with N? | `python bench/run.py --size s,m,l --only name` |
 | What does UbuKit gain over the textbook code? | `python bench/run.py --baseline` |
 
+Long runs hold development up, so measure only what the question needs:
+the cases a change affects (`--only`) at the sizes that decide it. Every
+case takes about four minutes at sizes s and m with `--baseline`, and much
+longer at l, where the cases quadratic in N dominate; run that only when
+the question needs it, such as how the time grows with N.
+
 `--compare` alternates the two trees in ABBA order and says "faster" or
 "slower" only when the samples do not overlap and the medians differ by at
 least 5%, and "changed" when the results differ. Identical trees measured
 this way still differ by up to 5%. Times depend on the machine and on BLAS
 threads (`--threads 1` fixes them for the Python side), so compare runs from
-one machine only. Paste the tables into the pull request.
+one machine only, and keep the machine with the numbers: `run.py` prints it
+(processor, cores, system, versions, BLAS, threads, commit) above its
+tables and writes it into `--json`. Paste the tables with that header into
+the pull request.
 
 `bench/baseline.py` holds the textbook NumPy form of every method (not
 shipped): `--baseline` times it, shows each time's speed-up over it, and
@@ -103,6 +114,29 @@ up to m.
       `DESIGN.md`, match the code.
 - [ ] CHANGELOG and `docs/decisions.md` have their entries, if the tables
       above call for them.
+
+## Working from any machine
+
+UbuKit is developed on more than one machine, by people and AI agents, over
+many sessions. What the next one needs is kept in the repository or on
+GitHub, never only in local files or in an agent's own memory:
+
+- the rules in `DESIGN.md` and this file, and their reasons in
+  `docs/decisions.md`;
+- the plan and how far it has got in the open tracking issue (titled "Next
+  steps ..."), whose checklist each pull request that moves it updates;
+- measurements, with the machine they were taken on, in the pull request
+  or issue they decide;
+- unfinished work as a pushed branch with a draft pull request whose
+  description says what is done and what comes next.
+
+Set a machine up as "Checks" says, with the pip variables of "CI and
+dependencies". On Windows, regenerating the fixtures can move the last
+digits of a few cases (the platform's BLAS; in December 2026, one SOM-OLP
+case by 5e-14); keep the committed lines unless the change is meant to
+move them. Run benchmarks
+with nothing else running, and use more ABBA rounds (`--rounds 8`) when the
+spreads are large.
 
 ## Pull requests
 

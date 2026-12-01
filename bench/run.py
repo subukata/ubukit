@@ -51,8 +51,8 @@ def main() -> None:
     opts = _parse()
     cases = [c for c in CASES if not opts.only or any(w in c.name for w in opts.only.split(","))]
     seeds = list(range(opts.seeds)) if opts.quality else None
-    machine = f"{platform.system()} {platform.machine()}, {os.cpu_count()} CPUs"
-    report = {"machine": machine, "rows": []}
+    machine = f"{_processor()}, {os.cpu_count()} logical CPUs, {platform.platform()}"
+    report = {"machine": machine, "commit": _commit(), "rows": []}
     with tempfile.TemporaryDirectory(prefix="ubukit-bench-") as tmp:
         runner = _Runner(Path(tmp), opts.threads)
         with _tree(opts.compare, Path(tmp)) as base:
@@ -250,9 +250,39 @@ def _write_data(root: Path, names: set, factor: float) -> dict:
     return fields
 
 
+def _processor() -> str:
+    """The processor's model name, or what the platform module knows of it."""
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        if sys.platform == "win32":
+            import winreg
+
+            path = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path) as key:
+                return str(winreg.QueryValueEx(key, "ProcessorNameString")[0]).strip()
+        if sys.platform == "darwin":
+            command = ["sysctl", "-n", "machdep.cpu.brand_string"]
+            done = subprocess.run(command, capture_output=True, text=True, check=True)
+            return done.stdout.strip()
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    return platform.processor() or platform.machine()
+
+
+def _commit() -> str:
+    """The tree's commit, marked when tracked files differ from it."""
+    git = ["git", "-C", str(ROOT)]
+    rev = [*git, "rev-parse", "--short", "HEAD"]
+    status = [*git, "status", "--porcelain", "--untracked-files=no"]
+    head = subprocess.run(rev, capture_output=True, text=True).stdout.strip() or "unknown"
+    changed = subprocess.run(status, capture_output=True, text=True).stdout.strip()
+    return head + (" with uncommitted changes" if changed else "")
+
+
 def _print(report: dict, opts) -> None:
     env = report["env"]
     print("; ".join([report["machine"], *(env[k] for k in ("python", "javascript") if k in env)]))
+    print(f"commit {report['commit']}" + (f" against {opts.compare}" if opts.compare else ""))
     print(f"--repeat {opts.repeat}" + (f", --threads {opts.threads}" if opts.threads else ""))
     print()
     if opts.compare:

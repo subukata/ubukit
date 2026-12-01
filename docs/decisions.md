@@ -5,6 +5,46 @@ reason and what was rejected; the pull requests it names hold the
 measurements and the review history. Add an entry when a pull request makes
 or changes a design decision.
 
+## 2026-12-01 Only published methods (#PR)
+
+DESIGN.md's scope admits only methods that have been published, each cited
+in `docs/algorithms.md`. *Why:* the repository and the packages are
+public, so a method added before its publication would be disclosed by
+them; and research code reads UbuKit as a reference, which needs settled
+methods. *Rejected:* a private branch or folder for methods under research
+(a second place to keep in step, one push away from disclosure).
+
+## 2026-12-01 Kernels for any method, chosen by the caller; none by size (#PR)
+
+DESIGN.md's principle 2 lets any method have a Numba kernel that
+reproduces its reference and is nowhere slower than it, where a large
+measured gain was required; this replaces #59's rejection of kernels for
+the other methods. Principle 7 asks the reference to be fast at every
+benchmark size, and principle 2 now names data size among what may not
+choose a path. *Why:* compiled speed should be at hand for every method,
+and a kernel that the tests hold to its reference costs maintenance, not
+correctness; a path chosen by size (such as a bincount below some
+dimension) must be right and fast on both sides of its threshold.
+*Rejected:* Numba as a dependency (llvmlite's wheels of up to 60 MB,
+Numba's upper bound on NumPy, a compilation in every process, and nothing
+like it in JavaScript), Numba whenever it is installed (speed that depends
+on the environment, with a hidden compilation), and a separate package or
+namespace for the kernels (two places and two APIs to keep in step).
+
+## 2026-12-01 Working from any machine (#PR)
+
+CONTRIBUTING.md says where the next machine, agent or session finds what
+it needs: rules and reasons in the documents, the plan in the open
+tracking issue, measurements with their machine in pull requests,
+unfinished work in draft pull requests. `bench/run.py` prints the machine
+above its tables. AGENTS.md asks agents to propose changing a rule that
+stands in the way rather than keep to it. *Why:* development restarts on
+several machines and with several agents, whose memories and local files
+do not travel, and benchmark numbers mean nothing without their machine.
+*Rejected:* instructions per agent (each sees only its own; #102 kept one
+file), and a machine database of benchmark results (numbers are compared
+within one run, so a header suffices).
+
 ## 2026-10-19 pip takes only files a week old (#132)
 
 Both workflows set `PIP_UPLOADED_PRIOR_TO=P7D`, which also holds in the
