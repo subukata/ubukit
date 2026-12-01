@@ -217,6 +217,32 @@ def softmin(C, temperature):
 
 
 @njit(cache=False)
+def olp_costs(cost, P, Rc, rr, gamma):
+    """Add SOM-OLP's latent costs to ``cost`` in place, as ``_som._olp``.
+
+    Each point's latent position v = sum_j p_j r_j over the centered unit
+    coordinates Rc, and gamma ||v - r_j||^2 by the Gram identity with the
+    squared norms rr, clipped at zero, as ``_core.sqdist`` computes it.
+    """
+    n, k = cost.shape
+    q = Rc.shape[1]
+    v = np.empty(q)
+    for i in range(n):
+        vv = 0.0
+        for c in range(q):
+            s = 0.0
+            for j in range(k):
+                s += P[i, j] * Rc[j, c]
+            v[c] = s
+            vv += s * s
+        for j in range(k):
+            dot = 0.0
+            for c in range(q):
+                dot += v[c] * Rc[j, c]
+            cost[i, j] += gamma * max(-2.0 * dot + vv + rr[j], 0.0)
+
+
+@njit(cache=False)
 def rcm_memberships(D, alpha, beta, p):
     """RCM's memberships for the squared distances D, as ``_cluster._rcm``.
 

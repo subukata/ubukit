@@ -16,6 +16,9 @@ versions keep the API and change results only to fix bugs, listed under
   memberships (and FCM's weights) are computed in one compiled pass over
   the rows instead of several NumPy passes, with results equal to NumPy's
   to rounding.
+- `som_olp` takes `engine="numba"` in Python: its latent costs and
+  memberships are computed in compiled loops, with results equal to
+  NumPy's to rounding.
 
 ## 0.3.0 (2026-10-19)
 
