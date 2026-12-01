@@ -207,12 +207,16 @@ How the principles are realized today. This section changes with the code.
   SOM-OLP's latent costs (its memberships are the same softmin), the
   trustworthiness penalties and the expected mutual information. Each
   computes what its NumPy reference computes, most loop for loop, and
-  `tests/test_numba.py` requires the same results; k-means' kernel takes
-  direct differences where NumPy takes BLAS products, so its labels are the
-  same and its centers equal to rounding. The module is imported on first
-  use and caches nothing on disk; the parallel kernels split the work by
-  independent rows, and a sum over rows runs in one thread, in row order,
-  or in NumPy, so results do not depend on the thread count.
+  `tests/test_numba.py` requires the same results, to rounding where the
+  arithmetic differs: k-means' direct differences against NumPy's BLAS
+  products (its labels are the same), and NumPy's own `exp` and pairwise
+  row sums for the fuzzy methods and SOM-OLP. The module is imported on
+  first use and caches nothing on disk; the parallel kernels split the
+  work by independent rows, and a sum over rows runs in one thread, in row
+  order, or in NumPy, so results do not depend on the thread count. A
+  kernel whose step also runs large BLAS products (the fuzzy methods,
+  SOM-OLP) runs in one thread: after a parallel loop, Numba's OpenMP
+  threads keep spinning and slow the next product (#141).
 - **Cross-language reference:** `fixtures/generate.py` writes Python's public
   names and results to `fixtures/fixtures.json` (one case per line); the
   JavaScript tests check the names and reproduce the results.
