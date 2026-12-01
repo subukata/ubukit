@@ -189,8 +189,9 @@ How the principles are realized today. This section changes with the code.
 - **Input contract:** `as_matrix` (Python) and `matrix` (JavaScript) reject
   non-finite input and data outside the scale bounds.
 - **Implementations:** Python is vectorized NumPy/SciPy; JavaScript is plain
-  loops on `Float64Array`, with `runAsync` driving a generator without
-  blocking the event loop.
+  loops on `Float64Array`, whose distances go through one routine,
+  `rowSqdist` (several centers per pass over a row), with `runAsync`
+  driving a generator without blocking the event loop.
 - **Numba kernels:** `_numba.py` holds the kernels behind `engine="numba"`:
   the online SOM epoch, the trustworthiness penalties and the expected mutual
   information, the loops that NumPy cannot vectorize. Each transcribes its

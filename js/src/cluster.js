@@ -6,7 +6,8 @@
  */
 import {
   argmaxRows, argminRows, asData, checkInt, checkMaxIter, checkNumber, copyMatrix, fitted, iterate, labelMean,
-  lloyd, named, nearest, rejectUnknown, schedule, softmin, start, startFixed, TINY, tolerance, unchanged, weightedMean,
+  lloyd, named, nearest, rejectUnknown, rowSqdist, schedule, softmin, start, startFixed, TINY, tolerance, unchanged,
+  weightedMean,
 } from './core.js';
 
 /** @typedef {import('./core.js').MatrixLike} MatrixLike */
@@ -79,7 +80,7 @@ function hamerly(data, V, state) {
     }
     return s;
   };
-  const half = new Float64Array(k).fill(Infinity);
+  const all = new Float64Array(k), half = new Float64Array(k).fill(Infinity);
   for (let a = 0; a < k; a++) for (let b = a + 1; b < k; b++) {
     let s = 0;
     for (let f = 0; f < d; f++) s += (v[a * d + f] - v[b * d + f]) ** 2;
@@ -90,9 +91,10 @@ function hamerly(data, V, state) {
   for (let i = 0; i < n; i++) {
     let own = dist(i, labels[i]);
     if (Math.sqrt(own) >= Math.max(half[labels[i]], lower[i]) * (1 - 1e-9)) {
+      rowSqdist(x, i * d, v, k, d, all, 0);
       let best = Infinity, second = Infinity, nearest = 0;
       for (let j = 0; j < k; j++) {
-        const s = dist(i, j);
+        const s = all[j];
         if (s < best) second = best, best = s, nearest = j;
         else if (s < second) second = s;
       }
