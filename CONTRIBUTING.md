@@ -246,4 +246,6 @@ Every release:
    version.
 4. Install the published versions in a clean environment
    (`pip install ubukit==0.1.0`, `npm install ubukit@0.1.0`) and fit one
-   example.
+   example, with `engine="numba"` too. Leave `PIP_UPLOADED_PRIOR_TO` unset
+   there: it refuses files uploaded within the week, the new version
+   included.
