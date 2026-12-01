@@ -7,6 +7,7 @@ Units sit on a rectangular grid; unit j = row * cols + col has coordinates
 from __future__ import annotations
 
 from collections.abc import Callable
+from types import ModuleType
 from typing import Any
 
 import numpy as np
@@ -155,6 +156,7 @@ def som_olp(
     pca_scale: float = 2.0,
     max_iter: int | None = 100,
     tol: float = 1e-6,
+    engine: Engine = "numpy",
 ) -> Steps:
     """SOM with optimized latent positions (SOM-OLP, Ubukata).
 
@@ -166,9 +168,12 @@ def som_olp(
         lam: softmax temperature (> 0).
         gamma: weight of the latent-position term (>= 0).
         pca_scale: spread of the PCA initialization in standard deviations.
+        engine: ``"numba"`` computes the latent costs and the memberships in
+            compiled loops (``pip install 'ubukit[numba]'``), from the same
+            distances, so the results equal NumPy's to rounding.
     """
     R = _grid(grid)
-    assign = _olp(R, lam, gamma)
+    assign = _olp(R, lam, gamma, numba_kernels(engine))
     pca_scale = check_float(pca_scale, "pca_scale", 0.0, strict=True)
     max_iter, tol = check_max_iter(max_iter), check_float(tol, "tol", 0.0)
     data, W = _setup(X, R, init, pca_scale)
@@ -249,10 +254,12 @@ def apply_som_olp(
     )
 
 
-def _olp(R: np.ndarray, lam: float, gamma: float) -> Callable[..., tuple[np.ndarray, float]]:
+def _olp(
+    R: np.ndarray, lam: float, gamma: float, kernels: ModuleType | None = None
+) -> Callable[..., tuple[np.ndarray, float]]:
     """SOM-OLP's assignment for the units at R: ``assign(data, W, P)`` gives the
     memberships, from the latent positions P R of the previous ones (none at
-    first), with the objective at them."""
+    first), with the objective at them (``kernels``: compiled)."""
     lam = check_float(lam, "lam", 0.0, strict=True)
     gamma = check_float(gamma, "gamma", 0.0)
     # The latent costs gamma ||v - r_j||^2 come from centered unit coordinates,
@@ -276,9 +283,12 @@ def _olp(R: np.ndarray, lam: float, gamma: float) -> Callable[..., tuple[np.ndar
 
     def assign(data, W, P):
         cost = sqdist(data.X, W, data.xx)
-        if P is not None:
+        if P is not None and kernels:
+            kernels.olp_costs(cost, P, Rc, rr, gamma)
+        elif P is not None:
             cost += gamma * sqdist(P @ Rc, Rc, cc=rr)
-        return softmin(cost, lam, "lam")  # the objective: the sum of the soft minima
+        # The objective: the sum of the soft minima.
+        return softmin(cost, lam, "lam", kernels)
 
     return assign
 

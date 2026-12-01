@@ -123,6 +123,20 @@ def test_fuzzy_kernels_reproduce_the_reference(numba, method, options, k, start)
     np.testing.assert_allclose(new.history, ref.history, rtol=1e-12, atol=0)
 
 
+@pytest.mark.parametrize(("lam", "gamma"), [(0.5, 0.0), (0.5, 1.0), (2.0, 50.0), (1e-300, 1.0)])
+@pytest.mark.parametrize("grid", [(3, 4), "coordinates"])
+def test_som_olp_kernels_reproduce_the_reference(numba, blobs, lam, gamma, grid):
+    X, _ = blobs
+    if grid == "coordinates":
+        grid = np.random.default_rng(1).uniform(-2.0, 3.0, size=(9, 3))
+    options = {"lam": lam, "gamma": gamma, "max_iter": 40}
+    ref, new = ub.som_olp(X, grid, **options), ub.som_olp(X, grid, engine="numba", **options)
+    assert (new.n_iter, new.stop_reason) == (ref.n_iter, ref.stop_reason)
+    for field in ("membership", "centers", "embedding"):
+        np.testing.assert_allclose(getattr(new, field), getattr(ref, field), rtol=0, atol=1e-12)
+    np.testing.assert_allclose(new.history, ref.history, rtol=1e-12, atol=0)
+
+
 def test_efcm_kernel_keeps_the_overflow_error(numba, blobs):
     X, _ = blobs
     with pytest.raises(ValueError, match="tau"):
@@ -190,6 +204,7 @@ def test_parallel_kernels_do_not_depend_on_the_thread_count(numba):
         lambda X: ub.kmeans(X, 3, engine="numpy "),
         lambda X: ub.fcm(X, 3, engine="numba "),
         lambda X: ub.rcm(X, 3, engine=True),
+        lambda X: ub.som_olp(X, (2, 2), lam=1.0, gamma=1.0, engine="Numba"),
         lambda X: ub.ami([0, 1], [0, 1], engine="cython"),
         lambda X: ub.continuity(X, X, 2, engine=None),
     ],
