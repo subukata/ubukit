@@ -18,6 +18,20 @@ little gain, and other bits), and the same blocking for the weighted means,
 whose gathering of nonzero weights made them up to 2.4x slower for small K
 and D.
 
+## 2026-12-01 Speed by design and by comparison, not by ratios (#139)
+
+DESIGN.md's principle 7 drops its targets (Python within the same order as
+scikit-learn, JavaScript within an order of magnitude of Python). What can
+be settled before measuring is settled by design (each method's best known
+time and memory, each language's fastest means for its hot loops), and the
+rest by `--compare` against the code before a change; other code appears
+in the tables for orientation. *Why:* a ratio to other code is known only
+after measuring, then says nothing about what to build, and moves with the
+machine and the case: the 784-dimensional cases of #137 found JavaScript
+13.5x behind Python where the 16-dimensional ones had it within 3x.
+*Rejected:* sharper ratios per method (the same problem, more of it), and
+no rule at all (the design rules and the comparison still decide).
+
 ## 2026-12-01 Only published methods (#135)
 
 DESIGN.md's scope admits only methods that have been published, each cited
