@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clustering, step by step · UbuKit</title>
+  <meta name="description" content="Compare clustering methods and self-organizing maps with interactive plots, equations and examples in Python and JavaScript.">
+  <link rel="stylesheet" href="./docs/guide/style.css">
+  <script type="module" src="./docs/guide/guide.mjs"></script>
+</head>
+<body id="top">
+  <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h9m5 0h4M3 17h4m5 0h9"/><circle cx="14.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5Z" fill="currentColor"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+    <symbol id="step" viewBox="0 0 24 24"><path d="M5 5.5v13L15 12Z" fill="currentColor"/><path d="M19 5v14" stroke-width="2.5"/></symbol>
+    <symbol id="restart" viewBox="0 0 24 24"><path d="M4 4v6h6M4.4 10a8 8 0 1 1 1.2 7"/></symbol>
+    <symbol id="points" viewBox="0 0 24 24" fill="currentColor" stroke-width="0">
+      <circle cx="5" cy="7" r="2.2"/><circle cx="10" cy="5" r="1.6"/><circle cx="10" cy="10.5" r="2"/>
+      <circle cx="4" cy="12.5" r="1.5"/><circle cx="16" cy="14.5" r="2"/><circle cx="20" cy="10" r="1.6"/>
+      <circle cx="19.5" cy="19" r="1.8"/><circle cx="12" cy="19" r="1.7"/>
+    </symbol>
+    <symbol id="mesh" viewBox="0 0 24 24"><path d="m3 4 8 2 9-2 1 8-1 8-8-2-9 2 1-8ZM11 6l2 6-1 6M4 12h17"/></symbol>
+    <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></symbol>
+    <symbol id="pointer" viewBox="0 0 24 24"><path d="m4 3 16 8-7 2-3 7Z"/><path d="m14 14 6 6"/></symbol>
+  </svg>
+  <a class="skip" href="#playground">Skip to the playground</a>
+  <header>
+    <div class="wrap masthead">
+      <a href="#top" class="brand" aria-label="UbuKit home"><img src="./docs/assets/ubukit-logo-b.png" alt="UbuKit"></a>
+      <nav aria-label="Main">
+        <a href="#top" aria-current="location">Overview</a>
+        <a href="#playground">Playground</a>
+        <a href="#methods">Methods</a>
+        <a href="#code">Code</a>
+      </nav>
+      <a class="github" href="https://github.com/subukata/ubukit">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .7a11.6 11.6 0 0 0-3.66 22.6c.57.1.78-.25.78-.55v-2.16c-3.19.7-3.86-1.36-3.86-1.36-.52-1.32-1.27-1.67-1.27-1.67-1.05-.72.08-.7.08-.7 1.16.08 1.76 1.18 1.76 1.18 1.03 1.77 2.7 1.26 3.36.97.1-.75.4-1.26.73-1.55-2.54-.29-5.21-1.27-5.21-5.67 0-1.25.44-2.27 1.18-3.07-.12-.29-.51-1.45.11-3.02 0 0 .96-.31 3.16 1.17a11 11 0 0 1 5.74 0c2.19-1.48 3.16-1.17 3.16-1.17.62 1.57.23 2.73.11 3.02a4.4 4.4 0 0 1 1.18 3.07c0 4.41-2.68 5.38-5.23 5.66.41.36.77 1.06.77 2.14v3.16c0 .3.2.65.79.54A11.6 11.6 0 0 0 12 .7Z"/></svg>GitHub
+      </a>
+    </div>
+  </header>
+
+  <main>
+    <div class="intro">
+      <canvas aria-hidden="true" id="clouds"></canvas>
+      <h1>Clustering, <em>step by step</em></h1>
+      <p>See how clustering methods and self‑organizing maps learn from the same data.</p>
+    </div>
+    <noscript>Enable JavaScript to run the comparisons. The method explanations below are readable without it.</noscript>
+    <section class="wrap" id="playground" aria-label="Interactive comparison">
+      <div class="experiment">
+        <div class="toolbar">
+          <div class="family" role="group" aria-label="Method family">
+            <button id="clusters" aria-pressed="true"><svg><use href="#points"/></svg>Clustering</button>
+            <button id="maps" aria-pressed="false"><svg><use href="#mesh"/></svg>Self-organizing maps</button>
+          </div>
+          <div class="tools">
+            <label class="dropdown" for="dataset">
+              <span class="sr">Dataset</span>
+              <select id="dataset">
+                <option value="blobs">Gaussian blobs</option><option value="moons">Two moons</option>
+                <option value="rings">Concentric rings</option><option value="streaks">Parallel bands</option>
+              </select>
+              <svg><use href="#down"/></svg>
+            </label>
+            <button id="settings" aria-expanded="false" aria-controls="parameters"><svg><use href="#sliders"/></svg>Parameters</button>
+          </div>
+        </div>
+        <div id="parameters" hidden>
+          <div id="tuning"></div>
+          <div class="settings-actions">
+            <button id="resample">Resample data</button><button id="defaults">Restore defaults</button>
+          </div>
+        </div>
+
+        <div class="charts">
+          <div class="plot first">
+            <label class="dropdown">
+              <i class="key"></i><select id="a" aria-label="First method"></select>
+              <svg><use href="#down"/></svg>
+            </label>
+            <canvas id="left" tabindex="0" role="img" aria-describedby="point-help"></canvas>
+            <div class="readout" id="left-note"></div>
+          </div>
+          <div class="plot second">
+            <label class="dropdown">
+              <i class="key"></i><select id="b" aria-label="Second method"></select>
+              <svg><use href="#down"/></svg>
+            </label>
+            <canvas id="right" tabindex="0" role="img" aria-describedby="point-help"></canvas>
+            <div class="readout" id="right-note"></div>
+          </div>
+          <div class="plot error-chart">
+            <div class="metric">
+              <span>Quantization error</span>
+              <button aria-label="About quantization error" popovertarget="explain"><svg><use href="#info"/></svg></button>
+              <div id="explain" popover>
+                <strong>Quantization error</strong>
+                <p>The mean squared distance from each point to its nearest center after the update. Lower values mean the centers fit the points more closely. This measure ignores fuzzy memberships and map topology.</p>
+                <button popovertarget="explain" popovertargetaction="hide">Close</button>
+              </div>
+            </div>
+            <canvas id="error" role="img" aria-label="Mean squared distance by iteration"></canvas>
+            <div id="legend"><span class="first"></span><span class="second"></span></div>
+          </div>
+        </div>
+
+        <div class="playback">
+          <div class="buttons">
+            <button id="rewind" title="Restart" aria-label="Restart"><svg><use href="#restart"/></svg></button>
+            <button id="prev" title="Previous iteration" aria-label="Previous iteration"><svg><use href="#step"/></svg></button>
+            <button id="toggle" aria-label="Play" title="Play"><svg><use href="#play"/></svg></button>
+            <button id="next" title="Next iteration" aria-label="Next iteration"><svg><use href="#step"/></svg></button>
+          </div>
+          <input type="range" id="iteration" aria-label="Iteration" min="1" max="20" step="1" value="11">
+          <output id="counter" for="iteration"></output>
+          <label class="dropdown">
+            <select id="speed" aria-label="Playback speed">
+              <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option>
+            </select>
+            <svg><use href="#down"/></svg>
+          </label>
+        </div>
+      </div>
+      <div class="caption">
+        <span id="point-help"><svg><use href="#pointer"/></svg>Select a point in either plot to compare its memberships.</span>
+        <span id="summary"></span>
+      </div>
+      <div id="inspection" aria-live="polite" hidden>
+        <div class="point-title"></div>
+        <div class="breakdown"></div>
+        <button id="clear" aria-label="Clear selected point">×</button>
+      </div>
+      <p id="failure" role="alert" hidden>Open this page through a local web server to run the playground. See the README for instructions.</p>
+    </section>
+    <article>
+      <section id="methods">
+        <h2>How do points join a cluster?</h2>
+        <p>Imagine a point between two groups. <strong>k-means</strong> gives its entire vote to the nearest center. <strong>Fuzzy c-means</strong> splits that vote. Move the slider above to see how those small differences in membership change where the centers end up.</p>
+        <p>Both methods alternate between assigning points and moving each center to a weighted mean. For point <i>x</i><sub>i</sub> and cluster <i>j</i>, let <i>w</i><sub>ij</sub> be the weight of that point in the update.</p>
+        <div class="equation">
+          <math display="block" aria-label="Center j becomes the sum of weighted points divided by the sum of their weights">
+            <msub><mi>c</mi><mi>j</mi></msub><mo>←</mo><mfrac>
+              <mrow><munder><mo>∑</mo><mi>i</mi></munder><msub><mi>w</mi><mi>ij</mi></msub><msub><mi>x</mi><mi>i</mi></msub></mrow>
+              <mrow><munder><mo>∑</mo><mi>i</mi></munder><msub><mi>w</mi><mi>ij</mi></msub></mrow>
+            </mfrac>
+          </math>
+        </div>
+        <div class="probe" id="probe" hidden>
+          <div class="probe-head"><strong>Move a single point</strong><output for="probe-x" id="position"></output></div>
+          <p>Two fixed centers sit at 0 and 3. Drag the point between them.</p>
+          <div class="axis">
+            <span>0</span><input type="range" min="0" max="3" step="0.01" value="1" id="probe-x" aria-label="Point location"><span>3</span>
+          </div>
+          <div id="votes"></div>
+        </div>
+        <p>In k-means each weight is either 0 or 1. In fuzzy c-means the weight is the membership raised to a power <i>m</i>. With <i>m</i> = 2, a membership of 0.8 gives a weight of 0.64, while 0.2 gives just 0.04. The point carries 16 times as much weight in the closer center’s update.</p>
+        <div id="cluster-list" class="method-list"></div>
+      </section>
+      <section id="map-guide">
+        <h2>What changes on a map?</h2>
+        <p>A self-organizing map gives each prototype two addresses. Its <strong>center</strong> moves through the data, while its <strong>unit</strong> keeps a fixed place on a grid. The lines in the plots connect centers whose units are neighbors on that grid.</p>
+        <p>When a point pulls its winning center toward itself, nearby units can move too. A Gaussian neighborhood assigns a strength to this pull. At a distance of one grid step and width <i>σ</i> = 1, a neighbor receives about 61% of the winner’s influence. At two steps, that falls to 14%.</p>
+        <div id="map-list" class="method-list"></div>
+      </section>
+      <section id="reading">
+        <h2>Reading the comparison</h2>
+        <p>The two runs use the same synthetic points and starting centers. For clustering, colors blend in proportion to membership at the assignment step. The crosses show the centers after that step’s update. On maps, each point takes the color of its winning unit and the mesh shows the updated prototypes.</p>
+        <p>Under <strong>Parameters</strong>, select <strong>Show embedding</strong> on a map to see the points in grid coordinates. Larger disks indicate that several points share a location. On a continuous map, points can fall between units.</p>
+        <p>The curve tracks the mean squared distance to the nearest updated center. Some methods trade a little more distance for softer assignments or a smoother map. For a map, also check how well neighbors in the data stay neighbors in the embedding with <code>trustworthiness</code> and <code>continuity</code>.</p>
+        <p>One step runs one iteration, or a full epoch for online and batch SOM. A method that finishes early stays at its final result. Each plot uses UbuKit’s JavaScript implementation in your browser.</p>
+      </section>
+      <section id="code">
+        <h2>Run the comparison</h2>
+        <p>Choose a pair in the <a href="#playground">playground</a>. Download the current sample and run the code beside the file to fit both methods for up to 20 steps.</p>
+        <div class="snippet">
+          <div class="code-tools">
+            <button id="python" aria-pressed="true">Python</button>
+            <button id="javascript" aria-pressed="false">JavaScript</button>
+            <button id="copy-code"><svg><use href="#copy"/></svg><span>Copy</span></button>
+          </div>
+          <pre tabindex="0"><code id="snippet-text"></code></pre>
+        </div>
+        <div class="code-links"><a id="download" download="points.json">Download points.json</a><span id="setup"></span></div>
+        <p id="version" hidden><em>Unreleased; planned for 0.5.0.</em> RSCM and STVQ require the development source. Use the checkout that includes the selected method.</p>
+      </section>
+      <section id="resources">
+        <h2>Further reading</h2>
+        <ul>
+          <li><a href="https://github.com/subukata/ubukit/blob/main/docs/algorithms.md">UbuKit algorithms</a> covers the update equations, initialization and stopping criteria.</li>
+          <li><a href="https://github.com/subukata/ubukit/blob/main/docs/recipes.md">UbuKit recipes</a> shows how to fit, evaluate and reuse a model on new points.</li>
+          <li><a href="https://doi.org/10.20965/jaciii.2018.p0956">Ubukata et al. (2018)</a> describes rough clustering with neighborhood information and normalized upper approximations.</li>
+          <li><a href="https://doi.org/10.1103/PhysRevE.56.3876">Phase transitions in stochastic self-organizing maps</a> introduces the probabilistic approach behind STVQ.</li>
+          <li><a href="https://arxiv.org/abs/2604.13622">Self-Organizing Maps with Optimized Latent Positions</a> derives the continuous positions used in SOM-OLP.</li>
+        </ul>
+      </section>
+    </article>
+  </main>
+  <footer><div class="wrap"><a href="#top">UbuKit</a><a href="https://github.com/subukata/ubukit">GitHub</a><a href="./LICENSE">MIT license</a><a href="./THIRD_PARTY_NOTICES.txt">Notices</a></div></footer>
+  <script>
+    window.addEventListener('load', () => {
+      if (!document.getElementById('a').options.length) document.getElementById('failure').hidden = false;
+    });
+  </script>
+</body>
+</html>
