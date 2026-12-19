@@ -57,10 +57,11 @@ without them, as the first does. Rows that are other points, such as
 batches of equal size, must therefore not be sent to `som_olp`, whose next
 iteration would give them the latent positions of the old points. What
 belongs to the old data only, such as Hamerly's bounds or the neighborhood
-graph of `rmcm`, is built again. The run then ends when the tolerance holds
-and no new data arrive, or after `max_iter` iterations (`None` in Python and
-`Infinity` in JavaScript for no limit). For maps that follow moving data, a constant neighborhood width
-(`sigma = sigma_end`) keeps the schedule from narrowing over time.
+graph of `rmcm` and `rscm`, is built again. The run then ends when the
+tolerance holds and no new data arrive, or after `max_iter` iterations
+(`None` in Python and `Infinity` in JavaScript for no limit). For maps that
+follow moving data, a constant neighborhood width (`sigma = sigma_end`)
+keeps the schedule from narrowing over time.
 
 The default initialization, shared by the clustering methods, is greedy
 k-means++ seeding (each seed is the best, by the resulting sum of squared
@@ -83,6 +84,7 @@ where they are, and coincident prototypes stay together.
 | `efcm` | $u_{ic} \propto \exp(-d_{ic}^2/\tau)$ | $u$ |
 | `rcm` | $u_{ic} = \mathbf{1}[c \in A_i] / \lvert A_i \rvert$ | $u$ |
 | `rmcm` | $R = P H$ | $u$ |
+| `rscm` | $u_{ic} \propto \mathbf{1}[R_{ic} > 0]$ within each row | $u$ |
 | `batch_som` | $u_{ij} = h_t(\mathrm{bmu}_i, j)$ | $u$ |
 | `som_olp` | $p_{ij} \propto \exp\!\big(-(d_{ij}^2 + \gamma \lVert v_i - r_j \rVert^2)/\lambda\big)$ | $p$ |
 
@@ -181,6 +183,28 @@ graph with more raises an error, which Python finds by counting them before
 it builds the graph and JavaScript by stopping when the count passes the
 bound.
 
+## Rough set c-means (`rscm`)
+
+*Unreleased; planned for 0.5.0.*
+
+This is πRSCM with normalized upper approximations
+([Ubukata et al., 2018, Algorithm 5](https://doi.org/10.20965/jaciii.2018.p0956)).
+It uses the same neighborhood radius `delta`, edge limit `max_edges` and
+rough memberships $R = P H$ as `rmcm`. At each iteration, a point belongs
+to the upper approximation of every cluster represented in its neighborhood.
+
+$$
+A_{ic} = \mathbf{1}[R_{ic} > 0], \qquad
+u_{ic} = \frac{A_{ic}}{\sum_j A_{ij}}, \qquad
+v_c = \frac{\sum_i u_{ic} x_i}{\sum_i u_{ic}}.
+$$
+
+Every neighborhood includes its own point, so each row has at least one
+positive entry. For example, $(3/4, 1/4, 0)$ becomes $(1/2, 1/2, 0)$.
+The result holds these normalized shares in `membership`. The label is the
+lowest index with a positive share. An empty cluster keeps its center.
+As in `rmcm`, the run ends when the centers stop moving or at `max_iter`.
+
 ## Self-organizing maps
 
 Units $j$ sit at grid coordinates $r_j$ (unit $j$ = `row * cols + col` at
@@ -232,13 +256,14 @@ kept exactly as given (they are never shifted to the data's centering and
 back). The parameters that define the
 assignment (`m`, `tau`, `alpha`, `beta`, `p`, `delta`, `lam`, `gamma`) have
 no defaults, since only the trained ones are right; those that control its
-computation (`som_olp`'s `max_iter` and `tol`, `rmcm`'s `max_edges`) keep
-theirs. k-means takes the nearest prototype, `fcm`, `efcm` and `rcm` their
-memberships of the distances, `som` and `batch_som` the best-matching unit;
-one assignment ends the run (`stop_reason` `"schedule"`), and `history`
-holds its objective (empty for `rcm`, `rmcm`, `som` and `batch_som`, which
-have none). `rmcm` builds the neighborhood graph of the data
-given, so a point's memberships depend on the points given with it.
+computation (`max_iter` and `tol` for `som_olp`, `max_edges` for `rmcm`
+and `rscm`) keep theirs. k-means takes the nearest prototype, `fcm`, `efcm`
+and `rcm` their memberships of the distances, `som` and `batch_som` the
+best-matching unit. One assignment ends the run (`stop_reason` `"schedule"`).
+The result's `history` holds the objective and is empty for `rcm`, `rmcm`,
+`rscm`, `som` and `batch_som`. Both `rmcm` and `rscm` build the neighborhood
+graph of the data given, so a point's memberships depend on the points
+given with it.
 `som_olp` iterates its memberships with $W$ fixed, from the distances alone,
 as training's first iteration does:
 

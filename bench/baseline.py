@@ -23,6 +23,7 @@ __all__ = [
     "kmeans",
     "rcm",
     "rmcm",
+    "rscm",
     "som",
     "som_olp",
     "trustworthiness",
@@ -95,15 +96,30 @@ def rcm(X, k, *, init, alpha=1.1, beta=0.0, p=1.0, max_iter=300):
     return _clusters(X, init, step, max_iter, 0.0)
 
 
-def rmcm(X, k, *, delta, init, max_iter=300):
+def _neighborhood(X, delta):
     X = np.asarray(X, float)
     A = sum((X[:, f, None] - X[None, :, f]) ** 2 for f in range(X.shape[1])) <= delta**2
-    P = A / A.sum(axis=1, keepdims=True)  # dense (N, N)
-    del A
+    return A / A.sum(axis=1, keepdims=True)  # dense (N, N)
+
+
+def rmcm(X, k, *, delta, init, max_iter=300):
+    P = _neighborhood(X, delta)
 
     def step(X, V):
         R = P @ np.eye(len(V))[_sqd(X, V).argmin(axis=1)]
         return _mean(R, X, V), R.argmax(axis=1)
+
+    return _clusters(X, init, step, max_iter, 0.0)
+
+
+def rscm(X, k, *, delta, init, max_iter=300):
+    P = _neighborhood(X, delta)
+
+    def step(X, V):
+        R = P @ np.eye(len(V))[_sqd(X, V).argmin(axis=1)]
+        upper = R > 0
+        U = upper / upper.sum(axis=1, keepdims=True)
+        return _mean(U, X, V), U.argmax(axis=1)
 
     return _clusters(X, init, step, max_iter, 0.0)
 

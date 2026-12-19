@@ -14,6 +14,7 @@ CONVERGING = {
     "efcm": ((4,), {"seed": 1, "tau": 0.5}),
     "rcm": ((4,), {"seed": 1}),
     "rmcm": ((4,), {"delta": 0.5, "seed": 1}),
+    "rscm": ((4,), {"delta": 0.5, "seed": 1}),
     "som_olp": (((3, 3),), {"lam": 0.5, "gamma": 1.0}),
 }
 MAPS = {"som": (((3, 3),), {"epochs": 6, "seed": 2}), "batch_som": (((3, 3),), {"epochs": 6})}
@@ -215,7 +216,7 @@ STEADY = {
 }
 
 
-@pytest.mark.parametrize("name", ["kmeans", "fcm", "efcm", "rcm", "rmcm", *STEADY])
+@pytest.mark.parametrize("name", ["kmeans", "fcm", "efcm", "rcm", "rmcm", "rscm", *STEADY])
 def test_new_data_continue_from_the_current_prototypes(blobs, name):
     # These methods carry only their prototypes (other state is recomputed),
     # so the iteration after new data, here moved and shifted, equals one
@@ -268,7 +269,7 @@ def test_no_iteration_limit_runs_to_convergence(blobs):
 def test_steps_lists_every_fitting_function():
     # Each fitting function runs its generator in ubukit.steps, and pickle
     # finds it under its public name (for multiprocessing).
-    fitting = ["batch_som", "efcm", "fcm", "kmeans", "rcm", "rmcm", "som", "som_olp"]
+    fitting = ["batch_som", "efcm", "fcm", "kmeans", "rcm", "rmcm", "rscm", "som", "som_olp"]
     assert sorted(set(ub.steps.__all__) - {"apply"}) == fitting
     for name in fitting:
         function = getattr(ub, name)
@@ -290,6 +291,7 @@ def test_steps_validate_when_they_start():
         (lambda X: ub.efcm(X, 3, max_iter=0), "max_iter"),
         (lambda X: ub.rcm(X, 3, max_iter=0), "max_iter"),
         (lambda X: ub.rmcm(X, 3, delta=0.5, max_iter=0), "max_iter"),
+        (lambda X: ub.rscm(X, 3, delta=0.5, max_iter=0), "max_iter"),
         (lambda X: ub.som(X, (3, 3), epochs=0), "epochs"),
         (lambda X: ub.batch_som(X, (3, 3), sigma=0.0), "sigma"),
         (lambda X: ub.som_olp(X, (3, 3), lam=1.0, gamma=1.0, tol=-1.0), "tol"),
@@ -297,6 +299,7 @@ def test_steps_validate_when_they_start():
         # seed, by NumPy after the PCA start).
         (lambda X: ub.kmeans(X, 0), "^k must"),
         (lambda X: ub.rmcm(X, 0, delta=0.5), "^k must"),
+        (lambda X: ub.rscm(X, 0, delta=0.5), "^k must"),
         (lambda X: ub.fcm(X, 3, init="random"), "^init must"),
         (lambda X: ub.efcm(X, 3, seed=-1), "^seed must"),
         (lambda X: ub.rcm(X, 3, seed=True), "^seed must"),

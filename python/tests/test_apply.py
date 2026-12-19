@@ -16,6 +16,7 @@ CLUSTERINGS = {
     "efcm": {"tau": 0.7},
     "rcm": {"alpha": 1.3, "beta": 0.2, "p": 1.0},
     "rmcm": {"delta": 0.8},
+    "rscm": {"delta": 2.5},
 }
 
 
@@ -48,6 +49,7 @@ def test_a_clustering_applied_assigns_as_its_training_does(blobs, name):
         ("rcm", "beta"),
         ("rcm", "p"),
         ("rmcm", "delta"),
+        ("rscm", "delta"),
     ],
 )
 def test_the_parameters_of_the_model_are_required(blobs, name, missing):
@@ -144,6 +146,15 @@ def test_rmcm_applied_depends_on_the_points_given_with_it():
     np.testing.assert_array_equal(ub.apply.rmcm([[4.0]], C, delta=3.0).membership, [[1, 0]])
 
 
+def test_rscm_applied_shares_only_among_distinct_neighbor_labels():
+    # At 2 all three clusters occur, one of them twice. At 4 only two occur.
+    X, C = [[0], [0], [2], [4]], [[0], [2], [4], [10]]
+    r = next(ub.steps.apply.rscm(X, C, delta=2)).result()
+    np.testing.assert_array_equal(r.membership[2], [1 / 3, 1 / 3, 1 / 3, 0])
+    np.testing.assert_array_equal(r.membership[3], [0, 0.5, 0.5, 0])
+    np.testing.assert_array_equal(ub.apply.rscm([[4]], C, delta=2).membership, [[0, 0, 1, 0]])
+
+
 def test_fewer_points_than_centers(blobs):
     r = ub.apply.fcm([[2.0, 1.0]], CENTERS, m=2.0)
     assert r.membership.shape == (1, 3) and r.labels.tolist() == [0]
@@ -195,7 +206,7 @@ def test_invalid_arguments(blobs, call, error, match):
 
 
 def test_apply_lists_every_method_and_pickles():
-    names = ["batch_som", "efcm", "fcm", "kmeans", "rcm", "rmcm", "som", "som_olp"]
+    names = ["batch_som", "efcm", "fcm", "kmeans", "rcm", "rmcm", "rscm", "som", "som_olp"]
     assert sorted(ub.apply.__all__) == sorted(ub.steps.apply.__all__) == names
     for name in names:
         function = getattr(ub.apply, name)

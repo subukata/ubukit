@@ -5,6 +5,18 @@ reason and what was rejected; the pull requests it names hold the
 measurements and the review history. Add an entry when a pull request makes
 or changes a design decision.
 
+## 2026-12-19 Rough set c-means with normalized upper approximations
+
+*Unreleased; planned for 0.5.0.*
+
+Expose πRSCM as `rscm` alongside `rmcm`. Both use the same neighborhood
+graph. Each point contributes equally to the distinct clusters in its
+neighborhood in `rscm`, and in proportion to their counts in `rmcm`.
+Separate names keep the choice explicit in both fitting and application.
+A flag on `rmcm` would make the same method name cover two weighting rules.
+Normalizing only the final result would leave the centers trained with
+the wrong weights.
+
 ## 2026-12-01 A Numba engine for SOM-OLP (#143)
 
 `som_olp(..., engine="numba")` adds the latent costs gamma ||v_i - r_j||^2

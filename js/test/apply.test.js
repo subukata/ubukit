@@ -5,7 +5,10 @@ import { X } from './helpers.js';
 
 const C = [[1, 1], [4, 1], [1, 4]];
 const sq = (a, b) => a.reduce((s, v, f) => s + (v - b[f]) ** 2, 0);
-const CLUSTERINGS = { kmeans: {}, fcm: { m: 1.5 }, efcm: { tau: 0.7 }, rcm: { alpha: 1.3, beta: 0.2, p: 1 }, rmcm: { delta: 0.8 } };
+const CLUSTERINGS = {
+  kmeans: {}, fcm: { m: 1.5 }, efcm: { tau: 0.7 }, rcm: { alpha: 1.3, beta: 0.2, p: 1 },
+  rmcm: { delta: 0.8 }, rscm: { delta: 2.5 },
+};
 
 test('a clustering applied assigns as its training does', () => {
   // The first iteration of training from the same centers assigns the same
@@ -24,7 +27,10 @@ test('the parameters of the model are required', () => {
   // They had defaults, which assigned silently under other parameters than the
   // training's: FCM prototypes trained with m = 1.3 and applied with the
   // default m = 2 gave memberships 0.35 apart.
-  for (const [name, missing] of [['fcm', 'm'], ['efcm', 'tau'], ['rcm', 'alpha'], ['rcm', 'beta'], ['rcm', 'p'], ['rmcm', 'delta']]) {
+  for (const [name, missing] of [
+    ['fcm', 'm'], ['efcm', 'tau'], ['rcm', 'alpha'], ['rcm', 'beta'], ['rcm', 'p'],
+    ['rmcm', 'delta'], ['rscm', 'delta'],
+  ]) {
     const { [missing]: _, ...options } = CLUSTERINGS[name];
     assert.throws(() => ub.apply[name](X, C, options), new RegExp(`${missing} must be`), name);
     assert.throws(() => ub.steps.apply[name](X, C, options).next(), new RegExp(`${missing} must be`), name);
@@ -113,6 +119,15 @@ test('rmcm applied depends on the points given with it', () => {
   assert.deepEqual(Array.from(ub.apply.rmcm([[4], [4]], centers, { delta: 3 }).membership.data.slice(0, 2)), [1, 0]);
   assert.deepEqual(Array.from(ub.apply.rmcm([[4], [6]], centers, { delta: 3 }).membership.data.slice(0, 2)), [0.5, 0.5]);
   assert.deepEqual(Array.from(ub.apply.rmcm([[4]], centers, { delta: 3 }).membership.data), [1, 0]);
+});
+
+test('rscm applied shares only among distinct neighbor labels', () => {
+  const points = [[0], [0], [2], [4]], centers = [[0], [2], [4], [10]];
+  const r = ub.steps.apply.rscm(points, centers, { delta: 2 }).next().value.result();
+  const U = ub.toRows(r.membership);
+  assert.deepEqual(U[2], [1 / 3, 1 / 3, 1 / 3, 0]);
+  assert.deepEqual(U[3], [0, 0.5, 0.5, 0]);
+  assert.deepEqual(ub.toRows(ub.apply.rscm([[4]], centers, { delta: 2 }).membership), [[0, 0, 1, 0]]);
 });
 
 test('fewer points than centers, and one assignment ends the run', () => {

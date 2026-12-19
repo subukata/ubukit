@@ -13,6 +13,7 @@ SOFT = [
     (ub.rcm, {}),
     (ub.rcm, {"p": 2.0, "beta": 0.3}),
     (ub.rmcm, {"delta": 0.5}),
+    (ub.rscm, {"delta": 0.5}),
 ]
 
 
@@ -175,18 +176,33 @@ def test_rcm_memberships_split_equally(blobs):
         np.testing.assert_allclose(nonzero, 1.0 / len(nonzero))
 
 
-def test_rmcm_with_zero_radius_is_kmeans(blobs):
+def test_rscm_weights_each_represented_cluster_once_per_point():
+    # At 2 the neighborhood is {0, 2, 3}. Two points go to the second
+    # center and one to the first. Both centers get half of this point.
+    X, init = [[0], [2], [3], [6]], [[5], [0]]
+    rough = ub.rmcm(X, 2, delta=2, init=init, max_iter=1)
+    np.testing.assert_allclose(rough.membership[1], [1 / 3, 2 / 3])
+    r = ub.rscm(X, 2, delta=2, init=init, max_iter=1)
+    np.testing.assert_array_equal(r.membership, [[0, 1], [0.5, 0.5], [0.5, 0.5], [1, 0]])
+    np.testing.assert_array_equal(r.centers, [[4.25], [1.25]])
+    np.testing.assert_array_equal(r.labels, [1, 0, 0, 0])
+    assert not len(r.history)
+
+
+@pytest.mark.parametrize("method", [ub.rmcm, ub.rscm])
+def test_zero_radius_is_kmeans(blobs, method):
     X, _ = blobs
     init = np.array([[1.0, 1.0], [4.0, 1.0], [1.0, 4.0]])
     np.testing.assert_allclose(
-        ub.rmcm(X, 3, delta=0.0, init=init).centers, ub.kmeans(X, 3, init=init).centers
+        method(X, 3, delta=0.0, init=init).centers, ub.kmeans(X, 3, init=init).centers
     )
 
 
-def test_rmcm_refuses_dense_graphs(blobs):
+@pytest.mark.parametrize("method", [ub.rmcm, ub.rscm])
+def test_refuses_dense_graphs(blobs, method):
     X, _ = blobs
     with pytest.raises(ValueError, match="max_edges"):
-        ub.rmcm(X, 3, delta=100.0, max_edges=1000)
+        method(X, 3, delta=100.0, max_edges=1000)
 
 
 def test_translation_invariance(blobs):
@@ -260,6 +276,7 @@ def test_fewer_distinct_points_than_clusters(k):
         (ub.efcm, {"tau": 0.1}),
         (ub.rcm, {}),
         (ub.rmcm, {"delta": 0.5}),
+        (ub.rscm, {"delta": 0.5}),
     ]
     with np.errstate(divide="raise", invalid="raise", over="raise"):
         for method, options in methods:
@@ -302,10 +319,12 @@ def test_collapse_to_the_mean_follows_the_thresholds():
         (lambda X: ub.efcm(X, 3, tau=0), "tau"),
         (lambda X: ub.rcm(X, 3, alpha=0.9), "alpha"),
         (lambda X: ub.rmcm(X, 3, delta=-1.0), "delta"),
+        (lambda X: ub.rscm(X, 3, delta=-1.0), "delta"),
         (lambda X: ub.kmeans(np.where(X > 4, np.nan, X), 3), "finite"),
         (lambda X: ub.kmeans(X * 1e200, 3), "scale"),
         (lambda X: ub.kmeans(X * 1e-170, 3), "scale"),
         (lambda X: ub.rmcm(X, 3, delta=0.0, max_edges=10), "max_edges"),
+        (lambda X: ub.rscm(X, 3, delta=0.0, max_edges=10), "max_edges"),
         (lambda X: ub.kmeans(X[:, 0], 3), "2-D"),
         (lambda X: ub.kmeans(X, True), "k"),
     ],

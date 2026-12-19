@@ -5,6 +5,14 @@ every such change is listed under "Changed results" or "Changed API". Patch
 versions keep the API and change results only to fix bugs, listed under
 "Fixed".
 
+## (unreleased)
+
+### Added
+
+- `rscm` (πRSCM) in Python and JavaScript, including `steps`, `apply` and
+  `steps.apply`. Each point contributes equally to every distinct cluster
+  represented in its `delta`-neighborhood.
+
 ## 0.4.0 (2026-12-01)
 
 ### Added

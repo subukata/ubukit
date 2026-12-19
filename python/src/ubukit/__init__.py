@@ -24,6 +24,7 @@ fcm = _stepwise(steps.fcm)
 efcm = _stepwise(steps.efcm)
 rcm = _stepwise(steps.rcm)
 rmcm = _stepwise(steps.rmcm)
+rscm = _stepwise(steps.rscm)
 som = _stepwise(steps.som)
 batch_som = _stepwise(steps.batch_som)
 som_olp = _stepwise(steps.som_olp)
@@ -50,6 +51,7 @@ __all__ = [
     "minimize",
     "rcm",
     "rmcm",
+    "rscm",
     "som",
     "som_olp",
     "steps",
