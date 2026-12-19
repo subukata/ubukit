@@ -49,6 +49,106 @@ def test_som_seed_and_shuffle(blobs):
     np.testing.assert_array_equal(a.centers, b.centers)
 
 
+@pytest.mark.parametrize("grid", [(2, 3), [[0.0], [0.3], [1.0], [2.0], [2.0], [3.5]]])
+def test_stvq_matches_the_neighborhood_objective_at_every_step(blobs, grid):
+    # Directly convolve every distance and membership. Row normalization
+    # makes H asymmetric even on a rectangular grid with edges.
+    X, _ = blobs
+    R = _grid(grid)
+    W = np.random.default_rng(2).normal(2, 2, (len(R), 2))
+    sigma, lam = 0.7, 1.5
+    H = np.exp(-cdist(R, R, "sqeuclidean") / (2 * sigma**2))
+    H /= H.sum(axis=1, keepdims=True)
+    history = []
+    for p in ub.steps.stvq(X, grid, sigma=sigma, lam=lam, init=W, max_iter=8, tol=0):
+        cost = cdist(X, W, "sqeuclidean") @ H.T
+        P = softmax(-cost / lam, axis=1)
+        history.append(np.sum(P * cost) + lam * np.sum(xlogy(P, P)))
+        weights = P @ H
+        W = weights.T @ X / weights.sum(axis=0)[:, None]
+        r = p.result()
+        np.testing.assert_allclose(r.membership, P, atol=1e-11, rtol=1e-10)
+        np.testing.assert_allclose(r.centers, W, atol=1e-10, rtol=1e-10)
+        np.testing.assert_allclose(r.history, history, rtol=1e-11)
+        np.testing.assert_array_equal(r.labels, P.argmax(axis=1))
+    assert len(history) == 8
+    assert np.all(np.diff(history) <= 1e-10)
+
+
+def test_stvq_continuous_only_changes_the_embedding():
+    X, W, R = [[-2], [0], [2]], [[-1], [1]], np.array([[-2, 1], [2, 3]])
+    options = {"sigma": 2.0, "lam": 1.0}
+    fit = ub.stvq(X, R, **options, init=W, max_iter=1)
+    fixed = ub.apply.stvq(X, W, R, **options)
+    np.testing.assert_array_equal(fixed.centers, W)
+    np.testing.assert_array_equal(fixed.membership, fit.membership)
+    np.testing.assert_array_equal(fixed.history, fit.history)
+    assert (fixed.n_iter, fixed.stop_reason) == (1, "schedule")
+    for discrete, continuous in [
+        (fit, ub.stvq(X, R, **options, init=W, max_iter=1, continuous=True)),
+        (fixed, ub.apply.stvq(X, W, R, **options, continuous=True)),
+        (fixed, next(ub.steps.apply.stvq(X, W, R, **options, continuous=True)).result()),
+    ]:
+        np.testing.assert_array_equal(discrete.labels, [0, 0, 1])
+        np.testing.assert_array_equal(discrete.embedding, R[discrete.labels])
+        np.testing.assert_allclose(continuous.embedding, discrete.membership @ R)
+        np.testing.assert_array_equal(continuous.embedding[1], [0, 2])
+        for field in (
+            "membership",
+            "centers",
+            "labels",
+            "history",
+            "unit_coordinates",
+            "n_iter",
+            "stop_reason",
+        ):
+            np.testing.assert_array_equal(getattr(continuous, field), getattr(discrete, field))
+
+
+@pytest.mark.parametrize("grid", [(1, 2), [[0], [1]]])
+def test_stvq_tiny_width_and_temperature(grid):
+    X, W = [[0], [1], [2]], [[0], [2]]
+    r = ub.apply.stvq(X, W, grid, sigma=1e-320, lam=1e-320)
+    np.testing.assert_array_equal(r.membership, [[1, 0], [0.5, 0.5], [0, 1]])
+    np.testing.assert_array_equal(r.history, [1])
+
+
+@pytest.mark.parametrize(
+    "name, value", [("sigma", 0), ("lam", -1), ("sigma", np.inf), ("continuous", 1)]
+)
+def test_stvq_checks_options(name, value):
+    options = {"sigma": 1.0, "lam": 1.0, name: value}
+    with pytest.raises(ValueError, match=name):
+        ub.stvq([[0], [1]], (1, 2), **options)
+    with pytest.raises(ValueError, match=name):
+        ub.apply.stvq([[0]], [[0], [1]], (1, 2), **options)
+
+
+def test_stvq_coincident_prototypes_stay_tied_at_low_temperature():
+    r = ub.apply.stvq([[0, 0]], np.ones((6, 2)), (2, 3), sigma=0.7, lam=1e-20)
+    np.testing.assert_array_equal(r.membership, np.full((1, 6), 1 / 6))
+    np.testing.assert_array_equal(r.labels, [0])
+
+
+def test_stvq_divides_coordinate_differences_before_squaring():
+    # The first two units are one sigma apart even when sigma squared underflows.
+    def probabilities(s):
+        return ub.apply.stvq([[0]], [[0], [1], [2]], [[0], [s], [2]], sigma=s, lam=0.5).membership
+
+    np.testing.assert_array_equal(probabilities(1e-180), probabilities(1e-3))
+
+
+def test_stvq_grid_avoids_a_dense_neighborhood_matrix():
+    X = np.random.default_rng(0).normal(size=(20, 3))
+    tracemalloc.start()
+    try:
+        ub.stvq(X, (64, 64), sigma=0.7, lam=1, max_iter=1)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 12 * 2**20  # a 4096 x 4096 matrix alone would take 128 MiB
+
+
 def test_som_olp_matches_original_update_order(blobs):
     X, _ = blobs
     lam, gamma, n_iter = 0.7, 0.5, 12

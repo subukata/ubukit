@@ -12,6 +12,7 @@ const converging = {
   rmcm: n => ub.steps.rmcm(X, 4, { delta: 0.5, seed: 1, maxIter: n }),
   rscm: n => ub.steps.rscm(X, 4, { delta: 0.5, seed: 1, maxIter: n }),
   somOlp: n => ub.steps.somOlp(X, [3, 3], { lam: 0.5, gamma: 1, maxIter: n }),
+  stvq: n => ub.steps.stvq(X, [3, 3], { sigma: 0.6, lam: 0.5, maxIter: n }),
 };
 
 test('progress results are the run stopped at that iteration', () => {
@@ -109,7 +110,11 @@ test('changing a progress result leaves the run unchanged', () => {
     assert.deepEqual(ub.run(run), ub.run(start(1000)), name);
   }
   // Nor does changing the rows of coordinates passed in, after the first iteration.
-  for (const start of [R => ub.steps.som(X, R, { epochs: 3, seed: 2 }), R => ub.steps.somOlp(X, R, { lam: 1, gamma: 1, maxIter: 4 })]) {
+  for (const start of [
+    R => ub.steps.som(X, R, { epochs: 3, seed: 2 }),
+    R => ub.steps.somOlp(X, R, { lam: 1, gamma: 1, maxIter: 4 }),
+    R => ub.steps.stvq(X, R, { sigma: 0.6, lam: 0.5, maxIter: 4 }),
+  ]) {
     const R = Array.from({ length: 7 }, (_, j) => [(j % 3) - 1, Math.floor(j / 3) * 0.5, -j]);
     const expected = [...start(R.map(r => r.slice()))].map(p => p.result());
     const run = start(R), first = run.next().value;
@@ -159,6 +164,7 @@ test('new data continue from the current prototypes', () => {
     rcm: [(Y, o) => ub.steps.rcm(Y, 4, { seed: 1, ...o }), { maxIter: 1 }],
     rmcm: [(Y, o) => ub.steps.rmcm(Y, 4, { delta: 0.5, seed: 1, ...o }), { maxIter: 1 }],
     rscm: [(Y, o) => ub.steps.rscm(Y, 4, { delta: 0.5, seed: 1, ...o }), { maxIter: 1 }],
+    stvq: [(Y, o) => ub.steps.stvq(Y, [3, 3], { sigma: 0.6, lam: 0.5, ...o }), { maxIter: 1 }],
     som: [(Y, o) => ub.steps.som(Y, [3, 3], { ...steady, lr: 0.1, lrEnd: 0.1, shuffle: false, ...o }), { epochs: 1 }],
     batchSom: [(Y, o) => ub.steps.batchSom(Y, [3, 3], { ...steady, ...o }), { epochs: 1 }],
   };

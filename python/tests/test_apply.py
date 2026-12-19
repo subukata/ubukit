@@ -206,7 +206,7 @@ def test_invalid_arguments(blobs, call, error, match):
 
 
 def test_apply_lists_every_method_and_pickles():
-    names = ["batch_som", "efcm", "fcm", "kmeans", "rcm", "rmcm", "rscm", "som", "som_olp"]
+    names = ["batch_som", "efcm", "fcm", "kmeans", "rcm", "rmcm", "rscm", "som", "som_olp", "stvq"]
     assert sorted(ub.apply.__all__) == sorted(ub.steps.apply.__all__) == names
     for name in names:
         function = getattr(ub.apply, name)

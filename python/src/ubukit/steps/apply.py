@@ -14,5 +14,6 @@ from .._cluster import apply_rscm as rscm
 from .._som import apply_batch_som as batch_som
 from .._som import apply_som as som
 from .._som import apply_som_olp as som_olp
+from .._som import apply_stvq as stvq
 
-__all__ = ["batch_som", "efcm", "fcm", "kmeans", "rcm", "rmcm", "rscm", "som", "som_olp"]
+__all__ = ["batch_som", "efcm", "fcm", "kmeans", "rcm", "rmcm", "rscm", "som", "som_olp", "stvq"]

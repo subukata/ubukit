@@ -26,6 +26,7 @@ __all__ = [
     "rscm",
     "som",
     "som_olp",
+    "stvq",
     "trustworthiness",
 ]
 
@@ -180,6 +181,23 @@ def batch_som(X, grid=(10, 10), *, epochs=50, sigma=None, sigma_end=0.5):
         H = np.exp(-_sqd(R[_sqd(X, W).argmin(axis=1)], R) / (2 * s * s))  # dense (N, K)
         W = _mean(H, X, W)
     return _map(X, W, mean, epochs)
+
+
+def stvq(X, grid=(10, 10), *, sigma, lam, pca_scale=2.0, max_iter=100, tol=1e-6):
+    X, mean, R, W, _ = _map_start(X, grid, pca_scale)
+    limit = tol * np.sqrt((X**2).sum(axis=1).mean())
+    H = np.exp(-_sqd(R, R) / (2 * sigma**2))
+    H /= H.sum(axis=1, keepdims=True)
+    for n_iter in range(1, max_iter + 1):  # noqa: B007 (the count is the result)
+        cost = _sqd(X, W) @ H.T
+        E = np.exp((cost.min(axis=1, keepdims=True) - cost) / lam)
+        P = E / E.sum(axis=1, keepdims=True)
+        new = _mean(P @ H, X, W)
+        done = np.abs(new - W).max() <= limit
+        W = new
+        if done:
+            break
+    return _fit(W + mean, P.argmax(axis=1), n_iter)
 
 
 def som_olp(X, grid=(10, 10), *, lam, gamma, pca_scale=2.0, max_iter=100, tol=1e-6):

@@ -94,6 +94,10 @@ export async function everyOption() {
   ub.apply.som(X, W, [2, 2]);
   ub.apply.batchSom(X, W, [[0, 0], [0, 1], [1, 0], [1, 1]]);
   ub.apply.somOlp(X, W, [2, 2], { lam: 0.5, gamma: 1, maxIter: 10, tol: 1e-6 });
+  ub.stvq(X, [2, 2], { sigma: 1, lam: 0.5, init: 'pca', pcaScale: 2, maxIter: 10, tol: 1e-6, continuous: true });
+  ub.steps.stvq(X, undefined, { sigma: 1, lam: 0.5 });
+  ub.apply.stvq(X, W, [2, 2], { sigma: 1, lam: 0.5, continuous: false });
+  ub.steps.apply.stvq(X, W, [2, 2], { sigma: 1, lam: 0.5 });
   await ub.runAsync(ub.steps.apply.somOlp(X, W, [2, 2], { lam: 0.5, gamma: 1 }), { budgetMs: 0 });
 }
 
@@ -139,6 +143,12 @@ export function wrongArguments() {
   ub.rscm(X, 2, 1);
   // @ts-expect-error delta is required
   ub.apply.rscm(X, X, {});
+  // @ts-expect-error sigma is required
+  ub.stvq(X, [2, 2], { lam: 1 });
+  // @ts-expect-error lam is required
+  ub.apply.stvq(X, X, [2, 2], { sigma: 1 });
+  // @ts-expect-error continuous is boolean
+  ub.steps.stvq(X, [2, 2], { sigma: 1, lam: 1, continuous: 1 });
   // @ts-expect-error m is required, as trained
   ub.apply.fcm(X, X);
   // @ts-expect-error and p

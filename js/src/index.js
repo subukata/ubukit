@@ -29,13 +29,13 @@ const runs = generator => (...args) => run(generator(...args));
 const applying = Object.freeze({
   kmeans: cluster.applyKmeans, fcm: cluster.applyFcm, efcm: cluster.applyEfcm, rcm: cluster.applyRcm,
   rmcm: cluster.applyRmcm, rscm: cluster.applyRscm,
-  som: maps.applySom, batchSom: maps.applyBatchSom, somOlp: maps.applySomOlp,
+  som: maps.applySom, batchSom: maps.applyBatchSom, somOlp: maps.applySomOlp, stvq: maps.applyStvq,
 });
 
 /** Step generators of every fitting function (yield after each iteration or epoch), and of apply. */
 export const steps = Object.freeze({
   kmeans: cluster.kmeans, fcm: cluster.fcm, efcm: cluster.efcm, rcm: cluster.rcm, rmcm: cluster.rmcm, rscm: cluster.rscm,
-  som: maps.som, batchSom: maps.batchSom, somOlp: maps.somOlp, apply: applying,
+  som: maps.som, batchSom: maps.batchSom, somOlp: maps.somOlp, stvq: maps.stvq, apply: applying,
 });
 
 /**
@@ -46,7 +46,7 @@ export const steps = Object.freeze({
 export const apply = Object.freeze({
   kmeans: runs(applying.kmeans), fcm: runs(applying.fcm), efcm: runs(applying.efcm), rcm: runs(applying.rcm),
   rmcm: runs(applying.rmcm), rscm: runs(applying.rscm),
-  som: runs(applying.som), batchSom: runs(applying.batchSom), somOlp: runs(applying.somOlp),
+  som: runs(applying.som), batchSom: runs(applying.batchSom), somOlp: runs(applying.somOlp), stvq: runs(applying.stvq),
 });
 
 /** Lloyd's k-means. */
@@ -75,6 +75,9 @@ export const batchSom = runs(maps.batchSom);
 
 /** SOM with optimized latent positions. */
 export const somOlp = runs(maps.somOlp);
+
+/** Soft topographic vector quantization at fixed width and temperature. */
+export const stvq = runs(maps.stvq);
 
 export { matrix, run, runAsync, toRows } from './core.js';
 export { ami, ari, continuity, Neighborhood, trustworthiness } from './metrics.js';

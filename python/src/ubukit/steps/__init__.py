@@ -12,7 +12,19 @@ the end. ``steps.apply`` holds the generators of ``ubukit.apply``.
 """
 
 from .._cluster import efcm, fcm, kmeans, rcm, rmcm, rscm
-from .._som import batch_som, som, som_olp
+from .._som import batch_som, som, som_olp, stvq
 from . import apply
 
-__all__ = ["apply", "batch_som", "efcm", "fcm", "kmeans", "rcm", "rmcm", "rscm", "som", "som_olp"]
+__all__ = [
+    "apply",
+    "batch_som",
+    "efcm",
+    "fcm",
+    "kmeans",
+    "rcm",
+    "rmcm",
+    "rscm",
+    "som",
+    "som_olp",
+    "stvq",
+]

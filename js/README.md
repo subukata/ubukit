@@ -33,6 +33,19 @@ Every fit returns a Result: `centers` (K, D), `labels` (N), `membership`
 unit `j` sits at row `j` of `unitCoordinates`, `(row, col)` on a grid with
 `j = row * cols + col`, and has the prototype in row `j` of `centers`.
 
+Soft topographic vector quantization (STVQ) returns a probability for
+each unit in `membership`. The most probable unit gives the label
+(lowest index on ties) and the default `embedding`. Set `continuous: true`
+to return the probability-weighted mean of the unit coordinates. Only
+`embedding` changes. Use the same neighborhood width and temperature
+when placing new points.
+
+```js
+const grid = [3, 3], options = { sigma: 0.7, lam: 0.2 };
+const st = ub.stvq(X, grid, options);
+const positions = ub.apply.stvq([[1, 2]], st.centers, grid, { ...options, continuous: true });
+```
+
 Both `rmcm(X, k, { delta })` and `rscm(X, k, { delta })` use the points
 within distance `delta`, including the point itself. If three neighbors
 belong to one cluster and one to another, `rmcm` gives the point memberships

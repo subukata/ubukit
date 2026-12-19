@@ -175,9 +175,13 @@ How the principles are realized today. This section changes with the code.
   divides each point's weight among its neighbors and `rscm` among the
   distinct clusters represented by those neighbors.
   k-means (an exact accelerated step with Hamerly's bounds),
-  the batch SOM (separable smoothing), the online SOM (one epoch) and SOM-OLP
-  (memberships that depend on the previous ones) have their own. Each
-  method also gives the loop its stopping rule, a tolerance with an
+  the online SOM (one epoch), the batch SOM, STVQ and SOM-OLP
+  (memberships that depend on the previous ones) have their own.
+  STVQ smooths prototype moments before assignment and distributes
+  weighted sums and masses with the transposed neighborhood for the
+  update. It shares separable Gaussian smoothing on rectangular grids
+  with the batch SOM and its probability and embedding view with SOM-OLP.
+  Each method also gives the loop its stopping rule, a tolerance with an
   iteration limit or a fixed schedule (the online and batch SOM), and the
   loop records the rule that holds at each iteration (`stop_reason`).
   Each method passes the loop its `view`, which adds the method's labels,

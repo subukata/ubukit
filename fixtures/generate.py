@@ -62,6 +62,13 @@ CASES = [
     ("batch_som", "blobs", [[3, 4]], {"init": "grid_init", "epochs": 8}),
     ("batch_som", "blobs", [[3, 4]], {"epochs": 8}),
     ("som", "blobs", [[3, 4]], {"init": "grid_init", "epochs": 2, "shuffle": False}),
+    ("stvq", "blobs", [[3, 4]], {"sigma": 0.7, "lam": 1.5, "init": "grid_init", "max_iter": 5}),
+    (
+        "stvq",
+        "blobs",
+        ["coordinates"],
+        {"sigma": 1.4, "lam": 1.5, "continuous": True, "max_iter": 5},
+    ),
     ("som_olp", "blobs", [[3, 4]], {"lam": 0.5, "gamma": 1.0, "tol": 1e-10}),
     # PCA initialization with D > 64 > N, and with axes whose components tie.
     ("som_olp", "wide", [[3, 4]], {"lam": 50.0, "gamma": 1.0, "max_iter": 5}),
@@ -80,6 +87,7 @@ CASES = [
     ("apply.rscm", "blobs", ["centers"], {"delta": 2.5}),
     ("apply.som", "probe", ["grid_init", [3, 4]], {}),
     ("apply.batch_som", "probe", ["grid_init", [3, 4]], {}),
+    ("apply.stvq", "probe", ["grid_init", [3, 4]], {"sigma": 0.7, "lam": 1.5, "continuous": True}),
     ("apply.som_olp", "probe", ["grid_init", [3, 4]], {"lam": 0.5, "gamma": 1.0}),
     ("apply.som_olp", "probe", ["grid_init", [3, 4]], {"lam": 2.0, "gamma": 1.0, "max_iter": 3}),
 ]

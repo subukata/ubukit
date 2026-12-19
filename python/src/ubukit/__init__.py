@@ -28,6 +28,7 @@ rscm = _stepwise(steps.rscm)
 som = _stepwise(steps.som)
 batch_som = _stepwise(steps.batch_som)
 som_olp = _stepwise(steps.som_olp)
+stvq = _stepwise(steps.stvq)
 
 __version__ = "0.4.0"
 
@@ -55,6 +56,7 @@ __all__ = [
     "som",
     "som_olp",
     "steps",
+    "stvq",
     "trustworthiness",
     "uniform",
 ]

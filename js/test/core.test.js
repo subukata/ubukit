@@ -52,6 +52,7 @@ test('an unknown option is an error, as an unknown keyword is in Python', async 
     kmeans: o => ub.kmeans(X, 3, o), fcm: o => ub.fcm(X, 3, o), efcm: o => ub.efcm(X, 3, o), rcm: o => ub.rcm(X, 3, o),
     rmcm: o => ub.rmcm(X, 3, { delta: 0.5, ...o }), rscm: o => ub.rscm(X, 3, { delta: 0.5, ...o }),
     som: o => ub.som(X, [2, 2], o), batchSom: o => ub.batchSom(X, [2, 2], o),
+    stvq: o => ub.stvq(X, [2, 2], { sigma: 1, lam: 1, ...o }),
     somOlp: o => ub.somOlp(X, [2, 2], { lam: 1, gamma: 1, ...o }), ami: o => ub.ami([0, 1], [1, 0], o),
     integer: o => ub.integer(1, 3, o), TPE: o => new ub.TPE(space, o),
   };
@@ -75,6 +76,7 @@ test('options that are not an object are an error, not the defaults', async () =
     'apply.efcm': () => ub.apply.efcm(X, C, 0.5), 'apply.rcm': () => ub.apply.rcm(X, C, 1.2),
     'apply.rmcm': () => ub.apply.rmcm(X, C, 0.5), 'apply.rscm': () => ub.apply.rscm(X, C, 0.5),
     'apply.som': () => ub.apply.som(X, W, [2, 2], 1),
+    stvq: () => ub.stvq(X, [2, 2], 1), 'apply.stvq': () => ub.apply.stvq(X, W, [2, 2], 1),
     'apply.somOlp': () => ub.apply.somOlp(X, W, [2, 2], 0.5), ami: () => ub.ami([0, 1], [1, 0], 'max'),
     integer: () => ub.integer(1, 8, true), TPE: () => new ub.TPE(space, 0), array: () => ub.fcm(X, 3, [1.5]),
   };

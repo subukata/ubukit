@@ -11,7 +11,7 @@
 /** @typedef {{ data: Float64Array, rows: number, cols: number }} Matrix */
 /** @typedef {ArrayLike<number>[] | Matrix} MatrixLike Rows (arrays or typed arrays of numbers), or a matrix. */
 /**
- * For clusterings and SOM-OLP, labels and membership come from the last
+ * For clusterings, STVQ and SOM-OLP, labels and membership come from the last
  * assignment step, i.e. for the prototypes before the final update; they
  * coincide at a fixed point. For som and batchSom, labels are the
  * best-matching units of the final prototypes.
@@ -30,6 +30,7 @@
  *   som and batchSom, which have none.
  * @property {Matrix | null} embedding (N, Q) map coordinates for SOMs: the unit coordinates of the
  *   labels for som and batchSom, membership times unit coordinates for somOlp.
+ *   STVQ uses the former by default and the latter with continuous: true.
  * @property {Matrix | null} unitCoordinates (K, Q) coordinates of a map's units as the run used them,
  *   not normalized: (row, col) on a rectangular grid, unit j = row * cols + col, or the coordinates
  *   given; row j of centers is the prototype of unit j. null for clusterings.
@@ -372,6 +373,12 @@ export function mapMatrix(M, fn) {
 
 /** Means of X weighted by the columns of W; columns without mass keep V. */
 export function weightedMean(X, W, V) {
+  const { sums, mass } = weightedSums(X, W);
+  return divide(sums, mass, V);
+}
+
+/** Per-unit sums and masses before division, for maps that smooth both. */
+export function weightedSums(X, W) {
   const { rows: n, cols: d } = X, k = W.cols, sums = new Float64Array(k * d), mass = new Float64Array(k);
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < k; j++) {
@@ -381,7 +388,7 @@ export function weightedMean(X, W, V) {
       for (let f = 0; f < d; f++) sums[j * d + f] += w * X.data[i * d + f];
     }
   }
-  return divide(sums, mass, V);
+  return { sums, mass };
 }
 
 /** Per-label sums of X rows and label counts. */
@@ -401,7 +408,7 @@ export function labelMean(X, labels, V) {
   return divide(sums, counts, V);
 }
 
-function divide(sums, mass, V) {
+export function divide(sums, mass, V) {
   const d = V.cols, out = V.data.slice();
   for (let j = 0; j < V.rows; j++) {
     if (mass[j] > 0) for (let f = 0; f < d; f++) out[j * d + f] = sums[j * d + f] / mass[j];

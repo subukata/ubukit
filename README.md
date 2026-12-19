@@ -10,7 +10,7 @@ and TPE search, for Python and JavaScript.
 | | |
 |---|---|
 | Clustering | k-means, fuzzy c-means (FCM), entropy-regularized FCM, rough c-means (RCM/ExRCM), rough membership c-means (RMCM), rough set c-means (πRSCM, `rscm`) |
-| Maps | online SOM, batch SOM, SOM with optimized latent positions (SOM-OLP) |
+| Maps | online SOM, batch SOM, soft topographic vector quantization (STVQ), SOM with optimized latent positions (SOM-OLP) |
 | Metrics | adjusted Rand index, adjusted mutual information, trustworthiness, continuity |
 | Search | multivariate Tree-structured Parzen Estimator |
 

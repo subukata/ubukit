@@ -16,6 +16,7 @@ CONVERGING = {
     "rmcm": ((4,), {"delta": 0.5, "seed": 1}),
     "rscm": ((4,), {"delta": 0.5, "seed": 1}),
     "som_olp": (((3, 3),), {"lam": 0.5, "gamma": 1.0}),
+    "stvq": (((3, 3),), {"sigma": 0.6, "lam": 0.5}),
 }
 MAPS = {"som": (((3, 3),), {"epochs": 6, "seed": 2}), "batch_som": (((3, 3),), {"epochs": 6})}
 FIELDS = (
@@ -89,6 +90,7 @@ def test_changing_a_progress_result_leaves_the_run_unchanged(blobs, name):
 COORDINATE_MAPS = {
     "som": lambda X, R: ub.steps.som(X, R, epochs=3, seed=2),
     "som_olp": lambda X, R: ub.steps.som_olp(X, R, lam=1.0, gamma=1.0, max_iter=4),
+    "stvq": lambda X, R: ub.steps.stvq(X, R, sigma=0.6, lam=0.5, max_iter=4),
 }
 
 
@@ -216,7 +218,7 @@ STEADY = {
 }
 
 
-@pytest.mark.parametrize("name", ["kmeans", "fcm", "efcm", "rcm", "rmcm", "rscm", *STEADY])
+@pytest.mark.parametrize("name", ["kmeans", "fcm", "efcm", "rcm", "rmcm", "rscm", "stvq", *STEADY])
 def test_new_data_continue_from_the_current_prototypes(blobs, name):
     # These methods carry only their prototypes (other state is recomputed),
     # so the iteration after new data, here moved and shifted, equals one
@@ -269,7 +271,18 @@ def test_no_iteration_limit_runs_to_convergence(blobs):
 def test_steps_lists_every_fitting_function():
     # Each fitting function runs its generator in ubukit.steps, and pickle
     # finds it under its public name (for multiprocessing).
-    fitting = ["batch_som", "efcm", "fcm", "kmeans", "rcm", "rmcm", "rscm", "som", "som_olp"]
+    fitting = [
+        "batch_som",
+        "efcm",
+        "fcm",
+        "kmeans",
+        "rcm",
+        "rmcm",
+        "rscm",
+        "som",
+        "som_olp",
+        "stvq",
+    ]
     assert sorted(set(ub.steps.__all__) - {"apply"}) == fitting
     for name in fitting:
         function = getattr(ub, name)
@@ -295,6 +308,7 @@ def test_steps_validate_when_they_start():
         (lambda X: ub.som(X, (3, 3), epochs=0), "epochs"),
         (lambda X: ub.batch_som(X, (3, 3), sigma=0.0), "sigma"),
         (lambda X: ub.som_olp(X, (3, 3), lam=1.0, gamma=1.0, tol=-1.0), "tol"),
+        (lambda X: ub.stvq(X, (3, 3), sigma=1.0, lam=1.0, tol=-1.0), "tol"),
         # k, a named init and the seed were checked after the data (or, for a
         # seed, by NumPy after the PCA start).
         (lambda X: ub.kmeans(X, 0), "^k must"),

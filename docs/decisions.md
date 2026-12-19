@@ -5,6 +5,19 @@ reason and what was rejected; the pull requests it names hold the
 measurements and the review history. Add an entry when a pull request makes
 or changes a design decision.
 
+## 2026-12-19 STVQ assignments and map coordinates
+
+*Unreleased; planned for 0.5.0.*
+
+`stvq` holds the neighborhood width and temperature fixed so all
+iterations optimize the same objective. A cooling schedule would change
+that objective during the run. A point has a probability distribution
+over discrete units. Its most probable unit gives the default coordinate
+for consistency with the discrete maps. The optional `continuous` view
+takes the expectation under that distribution. Keeping this choice in
+the view lets callers switch representations without retraining or
+introducing a latent position into the update as in SOM-OLP.
+
 ## 2026-12-19 Rough set c-means with normalized upper approximations
 
 *Unreleased; planned for 0.5.0.*
