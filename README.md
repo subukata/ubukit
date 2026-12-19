@@ -60,6 +60,11 @@ mean of the data and still stop with `"tol"`
 
 ## More
 
+The [interactive guide](index.html) compares clusterings and maps on the same
+points. From the repository root, run `python -m http.server 8000 --bind 127.0.0.1`
+and open [localhost:8000](http://127.0.0.1:8000/). It runs the JavaScript
+source in this checkout directly in the browser, with no installation or build.
+
 [docs/recipes.md](docs/recipes.md) has worked uses: a first experiment from
 preprocessing to saving and applying the model, then SOM-OLP's scales,
 held-out data, points added to a trained map, federated rough c-means and
