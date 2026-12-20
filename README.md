@@ -60,14 +60,14 @@ mean of the data and still stop with `"tol"`
 
 ## More
 
-[Scoring embeddings](docs/recipes.md#scoring-several-embeddings) shows how to
-compute four neighborhood scores in one pass and reuse distances and ranks
-across maps.
-
 [docs/recipes.md](docs/recipes.md) has worked uses: a first experiment from
 preprocessing to saving and applying the model, then SOM-OLP's scales,
 held-out data, points added to a trained map, federated rough c-means and
 more.
+
+[Scoring embeddings](docs/recipes.md#scoring-several-embeddings) shows how to
+compute four neighborhood scores in one pass and reuse distances and ranks
+across maps.
 
 ## Development
 
