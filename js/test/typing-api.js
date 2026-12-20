@@ -65,7 +65,12 @@ export function scoreManyLayouts() {
   const one = ub.trustworthiness(reference, X, 1);
   /** @type {Float64Array} */
   const several = ub.continuity(reference, X, [1, 1]);
-  return one + several[0];
+  const scores = ub.neighborhoodScores(reference, X, [1, 1]);
+  const recall = ub.knnRecall(reference, X, 1);
+  /** @type {Float64Array} */
+  const adjusted = ub.lcmc(X, reference, [1]);
+  const rho = ub.distanceSpearman(reference, X) + ub.demap(reference, X, 1);
+  return one + several[0] + scores.knnRecall[0] + recall + adjusted[0] + rho + ub.centroidSpearman(X, X, ['a', 'b', 'c']);
 }
 
 export async function everyOption() {
@@ -121,6 +126,12 @@ export function wrongArguments() {
   ub.ami([0, 1], [1, 0], { average: 'median' });
   // @ts-expect-error trustworthiness takes a number of neighbors
   ub.trustworthiness(X, X, '1');
+  // @ts-expect-error DEMaP accepts one neighbor count
+  ub.demap(X, X, [1]);
+  // @ts-expect-error scores have named fields
+  ub.neighborhoodScores(X, X, 1).missing;
+  // @ts-expect-error class centers require coordinates
+  ub.centroidSpearman(new ub.Neighborhood(X), X, [0, 1, 2]);
   // @ts-expect-error a Neighborhood is not data to fit
   ub.fcm(new ub.Neighborhood(X), 2);
   // @ts-expect-error converged was replaced by stopReason

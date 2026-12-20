@@ -11,7 +11,7 @@ and TPE search, for Python and JavaScript.
 |---|---|
 | Clustering | k-means, fuzzy c-means (FCM), entropy-regularized FCM, rough c-means (RCM/ExRCM), rough membership c-means (RMCM), rough set c-means (πRSCM, `rscm`) |
 | Maps | online SOM, batch SOM, soft topographic vector quantization (STVQ), SOM with optimized latent positions (SOM-OLP) |
-| Metrics | adjusted Rand index, adjusted mutual information, trustworthiness, continuity |
+| Metrics | ARI, AMI, trustworthiness, continuity, k-NN recall, LCMC, distance and class-centroid Spearman correlations, DEMaP |
 | Search | multivariate Tree-structured Parzen Estimator |
 
 Both packages share names, parameters and equations ([docs/algorithms.md](docs/algorithms.md)),
@@ -69,6 +69,10 @@ source in this checkout directly in the browser, with no installation or build.
 preprocessing to saving and applying the model, then SOM-OLP's scales,
 held-out data, points added to a trained map, federated rough c-means and
 more.
+
+[Scoring embeddings](docs/recipes.md#scoring-several-embeddings) shows how to
+compute four neighborhood scores in one pass and reuse distances and ranks
+across maps.
 
 ## Development
 

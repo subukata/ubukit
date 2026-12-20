@@ -64,7 +64,12 @@ def score_many_layouts() -> float:
     reference = ub.Neighborhood(X)
     one: float = ub.trustworthiness(reference, X + 1.0, 3)
     several: np.ndarray = ub.continuity(reference, X + 1.0, [2, 3])
-    return one + float(several.sum())
+    scores = ub.neighborhood_scores(reference, X, [4, 1])
+    overlap: float = ub.knn_recall(reference, X, 3)
+    adjusted: np.ndarray = ub.lcmc(reference, X, [2, 3])
+    rho = ub.distance_spearman(reference, X) + ub.demap(reference, X, k=3)
+    rho += ub.centroid_spearman(X, X, np.arange(len(X)) % 3)
+    return one + float(several.sum() + adjusted.sum() + scores["knn_recall"].sum()) + overlap + rho
 
 
 def search(labels: np.ndarray) -> float:
@@ -103,6 +108,9 @@ def wrong_arguments() -> None:
     ub.apply.rcm(X, X, alpha=1.2, beta=0.0)  # type: ignore[call-arg]  # and p
     ub.apply.som_olp(X, X, (3, 3), lam=0.5)  # type: ignore[call-arg]
     ub.trustworthiness(X, X, "3")  # type: ignore[arg-type]
+    ub.demap(X, X, [3])  # type: ignore[arg-type]
+    ub.neighborhood_scores(X, X, 3)["missing"]  # type: ignore[typeddict-item]
+    ub.centroid_spearman(ub.Neighborhood(X), X, [1, 2])  # type: ignore[arg-type]
     ub.fcm(ub.Neighborhood(X), 3)  # type: ignore[arg-type]
     ub.fcm(X, "3")  # type: ignore[arg-type]
     ub.steps.fcm(X, "3")  # type: ignore[arg-type]

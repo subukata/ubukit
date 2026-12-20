@@ -351,6 +351,82 @@ together with $W$.
   either metric takes it in place of $X$ (or $Y$) with the same values, so
   scoring many embeddings of the same $X$ does not compute them again.
 
+### Neighbor overlap and joint evaluation
+
+*Unreleased; planned for 0.5.0.*
+
+Let $A_i(k)$ and $B_i(k)$ be the first $k$ neighbors of point $i$ in $X$
+and $Y$, respectively. The point itself is excluded. Equal distances
+are ordered by row index, including on maps with coincident points.
+
+- `knn_recall(X, Y, k)` is $Q(k) = \sum_i |A_i(k) \cap B_i(k)| / (Nk)$.
+  For an unchanged neighborhood it is 1.
+- `lcmc(X, Y, k)` is the local continuity meta-criterion
+  ([Chen & Buja, 2009](https://doi.org/10.1198/jasa.2009.0111)).
+  It subtracts the expected overlap of independent random neighborhoods,
+  $Q(k) - k/(N-1)$. It can be negative.
+- `neighborhood_scores(X, Y, k)` returns a dictionary (a JavaScript object)
+  with `trustworthiness`, `continuity`, `knn_recall` (`knnRecall`) and
+  `lcmc`. Use it when several scores are needed. Both spaces supply
+  their distances and neighbors once per block. A pair enters the
+  overlap at the larger of its two ranks, so the ranks for the
+  trustworthiness penalty also give all the overlaps.
+
+These calls default to $k=5$. Individual overlap scores allow
+$1 \le k < N$. The joint call follows trustworthiness and continuity,
+$1 \le k < N/2$. Each score is a number for an integer and an array in
+input order for a non-empty list of integers, including repeated entries.
+The largest neighborhood supplies all the smaller ones.
+
+### Distance rank correlations
+
+*Unreleased; planned for 0.5.0.*
+
+Each score is the Pearson correlation of two vectors of ranks (Spearman's
+$\rho$). Tied distances receive the mean of their ranks. Each unordered
+pair contributes once. All three scores lie in $[-1,1]$ and raise
+`ValueError` / `RangeError` if either side has fewer than two distinct
+distances. The [AnchorMap benchmark](https://github.com/jacobgil/anchormap/tree/main/bench)
+uses these three comparisons of global structure. UbuKit uses all eligible
+pairs, with no random sampling.
+
+- `distance_spearman(X, Y)` compares Euclidean distances between points.
+  Squared distances give the same order.
+- `centroid_spearman(X, Y, labels)` first takes the mean of each labeled
+  class in each space, then compares distances between the means. Supply
+  raw matrices with one label per row and at least three classes. Only
+  class pairs need to be ranked.
+- `demap(X, Y, k=10)` compares graph distances in $X$ with Euclidean
+  distances in $Y$. Connect two points if either is among the other's
+  $k$ nearest neighbors in $X$. Give each undirected edge its Euclidean
+  length, including zero for duplicates, and sum lengths along shortest
+  paths. Keep only pairs connected by a path and rank both vectors on
+  that subset. Use one integer $1 \le k < N$.
+  [Moon et al. (2019)](https://pmc.ncbi.nlm.nih.gov/articles/PMC7073148/)
+  use clean reference data for $X$ and an embedding of noisy data for $Y$.
+  Using the observed data as the reference measures preservation of
+  their graph distances.
+
+### Reusing work
+
+*Unreleased; planned for 0.5.0.*
+
+All embedding scores except the class-mean score accept a
+`Neighborhood` on either side. It snapshots squared distances (8 $N^2$
+bytes). It keeps further arrays only as requested.
+
+- The largest neighbor list built so far holds $Nk_{max}$ 32-bit indices.
+- Each set of pair ranks holds up to $N(N-1)/2$ doubles. Euclidean ranks
+  can serve both distance Spearman and the map side of DEMaP when all
+  pairs are reachable. The reference keeps geodesic ranks for only the
+  latest graph size $k$, plus pair indices for disconnected graphs.
+
+Changing a source array leaves its snapshot unchanged. Build a new one
+for changed points. Plain inputs leave no cache, and local scores process
+their distances in blocks (one row in JavaScript). All-pair rank
+correlations take quadratic memory even for plain inputs. See
+[the worked example](recipes.md#scoring-several-embeddings).
+
 ## TPE
 
 Multivariate Tree-structured Parzen Estimator (Bergstra et al., 2011; Falkner

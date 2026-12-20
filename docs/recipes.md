@@ -216,6 +216,33 @@ shown = m.embedding + rng.normal(0.0, 0.15, m.embedding.shape)  # drawing only
 score = ub.trustworthiness(X, m.embedding, k=10)  # not on `shown`
 ```
 
+## Scoring several embeddings
+
+*Unreleased; planned for 0.5.0.*
+
+Compare the discrete and continuous positions of the same STVQ fit.
+Build the reference once. Each layout lives only for its own scores.
+Use the same labels for both class-mean comparisons. The graph uses
+ten neighbors in both calls, so its shortest paths are computed once.
+
+```python
+reference = ub.Neighborhood(X)
+for coordinates in (discrete, st.embedding):
+    layout = ub.Neighborhood(coordinates)
+    local = ub.neighborhood_scores(reference, layout, k=[5, 10, 20])
+    print(local["knn_recall"], local["lcmc"])
+    print(local["trustworthiness"], local["continuity"])
+    print(ub.distance_spearman(reference, layout), ub.demap(reference, layout, k=10))
+    print(ub.centroid_spearman(X, coordinates, y))
+    assert local["lcmc"][1] == local["knn_recall"][1] - 10 / (len(X) - 1)
+```
+
+For a single local comparison, pass the two coordinate matrices directly
+to `neighborhood_scores`. It works in blocks without retaining either
+distance matrix. The all-pair correlations require quadratic memory.
+For a large experiment, take the same sample of rows in each space
+before building the neighborhoods and report that sample with the scores.
+
 ## Resuming a search
 
 A TPE's proposals follow from its seed and

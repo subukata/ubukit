@@ -1,15 +1,17 @@
-"""External agreement (ARI, AMI) and neighborhood preservation (trustworthiness, continuity)."""
+"""External agreement and local and global embedding quality."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from numbers import Real
 from types import ModuleType
-from typing import Any, Literal, overload
+from typing import Any, Literal, TypedDict, overload
 
 import numpy as np
 from numpy.typing import ArrayLike
-from scipy.spatial.distance import cdist
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import dijkstra
+from scipy.spatial.distance import cdist, pdist, squareform
 from scipy.special import gammaln
 
 from ._core import Engine, as_matrix, check_int, is_boolean, numba_kernels
@@ -68,18 +70,15 @@ def ami(
 
 
 class Neighborhood:
-    """The pairwise distances of N points, computed once to score many embeddings of them.
+    """A snapshot for scoring multiple embeddings or using several metrics.
 
-    ``trustworthiness`` and ``continuity`` take it in place of the points and
-    give the same values without computing their distances again, which is
-    most of the work when the points have many features: a search that
-    scores many embeddings Y of one X builds ``Neighborhood(X)`` once. It
-    holds the (N, N) squared distances, from direct differences as the
-    metrics compute them, in 8 N^2 bytes (72 MB for N = 3,000), and never
-    changes.
+    Stores the squared distances in 8 N² bytes. On demand it also retains
+    the largest requested neighbor list, the ranks of pairwise distances
+    and the geodesic ranks for just the last DEMaP k. Pass raw points for
+    one-off calls to avoid retaining this work.
     """
 
-    __slots__ = ("_distances",)
+    __slots__ = ("_distances", "_geodesic", "_neighbors", "_ranks")
 
     def __init__(self, X: ArrayLike) -> None:
         X = as_matrix(X)
@@ -87,26 +86,49 @@ class Neighborhood:
         np.fill_diagonal(distances, np.inf)  # a point is not its own neighbor
         distances.flags.writeable = False
         self._distances = distances
+        self._neighbors: np.ndarray | None = None
+        self._ranks: np.ndarray | None = None
+        self._geodesic: tuple[int, np.ndarray | None, np.ndarray] | None = None
 
     def __repr__(self) -> str:
         return f"Neighborhood(n={len(self._distances)})"
 
+    def _nearest(self, k: int) -> np.ndarray:
+        nearest = self._neighbors
+        if nearest is None or nearest.shape[1] < k:
+            n = len(self._distances)
+            nearest = np.empty((n, k), dtype=np.int32)
+            for rows in _blocks(n, 8):
+                nearest[rows] = _nearest(self._distances[rows], k)
+            nearest.flags.writeable = False
+            self._neighbors = nearest
+        return nearest[:, :k]
+
+
+type _Points = ArrayLike | Neighborhood
+type _Space = np.ndarray | Neighborhood
+
+
+class _Scores[T](TypedDict):
+    trustworthiness: T
+    continuity: T
+    knn_recall: T
+    lcmc: T
+
 
 @overload
-def trustworthiness(
-    X: ArrayLike | Neighborhood, Y: ArrayLike | Neighborhood, k: int = 5, *, engine: Engine = ...
-) -> float: ...
+def trustworthiness(X: _Points, Y: _Points, k: int = 5, *, engine: Engine = ...) -> float: ...
 @overload
 def trustworthiness(
-    X: ArrayLike | Neighborhood,
-    Y: ArrayLike | Neighborhood,
+    X: _Points,
+    Y: _Points,
     k: Sequence[int],
     *,
     engine: Engine = ...,
 ) -> np.ndarray: ...
 def trustworthiness(
-    X: ArrayLike | Neighborhood,
-    Y: ArrayLike | Neighborhood,
+    X: _Points,
+    Y: _Points,
     k: int | Sequence[int] = 5,
     *,
     engine: Engine = "numpy",
@@ -121,102 +143,205 @@ def trustworthiness(
     the points, whose distances are then not computed again.
     ``engine="numba"`` computes the same penalties in parallel compiled loops.
     """
-    return _trustworthiness(X, Y, k, engine)
+    return _local(X, Y, k, "trustworthiness", engine)
 
 
 @overload
-def continuity(
-    X: ArrayLike | Neighborhood, Y: ArrayLike | Neighborhood, k: int = 5, *, engine: Engine = ...
-) -> float: ...
+def continuity(X: _Points, Y: _Points, k: int = 5, *, engine: Engine = ...) -> float: ...
 @overload
 def continuity(
-    X: ArrayLike | Neighborhood,
-    Y: ArrayLike | Neighborhood,
+    X: _Points,
+    Y: _Points,
     k: Sequence[int],
     *,
     engine: Engine = ...,
 ) -> np.ndarray: ...
 def continuity(
-    X: ArrayLike | Neighborhood,
-    Y: ArrayLike | Neighborhood,
+    X: _Points,
+    Y: _Points,
     k: int | Sequence[int] = 5,
     *,
     engine: Engine = "numpy",
 ) -> float | np.ndarray:
     """Continuity of embedding Y of X: trustworthiness with the roles swapped."""
-    return _trustworthiness(Y, X, k, engine)
+    return _local(Y, X, k, "trustworthiness", engine)
 
 
-def _trustworthiness(X: Any, Y: Any, k: Any, engine: Engine) -> float | np.ndarray:
-    """``trustworthiness(X, Y, k)``, which ``continuity`` takes with X and Y swapped."""
-    kernels = numba_kernels(engine)
-    (A, a_stored), (B, b_stored) = _points(X, "X"), _points(Y, "Y")
-    n = len(A)
-    if len(B) != n:
+@overload
+def knn_recall(X: _Points, Y: _Points, k: int = 5) -> float: ...
+@overload
+def knn_recall(X: _Points, Y: _Points, k: Sequence[int]) -> np.ndarray: ...
+def knn_recall(X: _Points, Y: _Points, k: int | Sequence[int] = 5) -> float | np.ndarray:
+    """Mean fraction of the k nearest neighbors in X retained in Y.
+
+    An integer k returns a scalar, a sequence one value per k in order.
+    Each k must satisfy 1 <= k < N. Ties are ordered by sample index.
+    """
+    return _local(X, Y, k, "knn_recall")
+
+
+@overload
+def lcmc(X: _Points, Y: _Points, k: int = 5) -> float: ...
+@overload
+def lcmc(X: _Points, Y: _Points, k: Sequence[int]) -> np.ndarray: ...
+def lcmc(X: _Points, Y: _Points, k: int | Sequence[int] = 5) -> float | np.ndarray:
+    """Local continuity meta-criterion, k-NN recall minus k / (N - 1).
+
+    An integer k returns a scalar, a sequence one value per k in order.
+    Each k must satisfy 1 <= k < N. Ties are ordered by sample index.
+    """
+    return _local(X, Y, k, "lcmc")
+
+
+@overload
+def neighborhood_scores(X: _Points, Y: _Points, k: int = 5) -> _Scores[float]: ...
+@overload
+def neighborhood_scores(X: _Points, Y: _Points, k: Sequence[int]) -> _Scores[np.ndarray]: ...
+def neighborhood_scores(
+    X: _Points, Y: _Points, k: int | Sequence[int] = 5
+) -> _Scores[float] | _Scores[np.ndarray]:
+    """Trustworthiness, continuity, k-NN recall and LCMC in one pass.
+
+    Returns a dictionary keyed by the four function names. Each value is
+    a scalar for an integer k or an array in the supplied order for a
+    sequence. Each k must satisfy 1 <= k < N / 2.
+    """
+    return _local(X, Y, k, "all")
+
+
+def _space(Z: _Points, name: str) -> _Space:
+    return Z if isinstance(Z, Neighborhood) else as_matrix(Z, name)
+
+
+def _size(A: _Space) -> int:
+    return len(A._distances) if isinstance(A, Neighborhood) else len(A)
+
+
+def _pair(X: _Points, Y: _Points) -> tuple[_Space, _Space, int]:
+    A, B = _space(X, "X"), _space(Y, "Y")
+    n = _size(A)
+    if _size(B) != n:
         raise ValueError("X and Y must have the same number of rows")
-    ks = _neighbor_counts(k, n)
-    if kernels:
-        counts = np.array(ks, np.int64)
-        penalties = kernels.trustworthiness_penalties(A, a_stored, B, b_stored, counts).sum(axis=0)
-    else:
-        penalties = _penalties(A, a_stored, B, b_stored, ks)
-    values = [
-        1.0 - 2.0 * int(penalty) / (n * q * (2.0 * n - 3.0 * q - 1.0))
-        for penalty, q in zip(penalties, ks, strict=True)
-    ]
-    return values[0] if np.ndim(k) == 0 else np.array(values)
+    return A, B, n
 
 
-def _points(Z: Any, name: str) -> tuple[np.ndarray, bool]:
-    """The rows of Z, or the distances of a Neighborhood, with whether they are distances."""
-    if isinstance(Z, Neighborhood):
-        return Z._distances, True
-    return as_matrix(Z, name), False
-
-
-def _neighbor_counts(k: Any, n: int) -> list[int]:
-    """The numbers of neighbors asked for: one, or a non-empty sequence of them."""
+def _neighbor_counts(k: Any, n: int, penalize: bool) -> list[int]:
+    """One count or a non-empty sequence, with the stricter limit for rank penalties."""
     ks = [check_int(q, "k", 1) for q in ([k] if np.ndim(k) == 0 else list(k))]
     if not ks:
         raise ValueError("k must be an integer or a non-empty sequence of integers")
-    if not all(2 * q < n for q in ks):
+    if penalize and 2 * max(ks) >= n:
         raise ValueError("k must satisfy 1 <= k < n / 2")
+    if max(ks) >= n:
+        raise ValueError("k must satisfy 1 <= k < n")
     return ks
 
 
-def _penalties(
-    A: np.ndarray, a_stored: bool, B: np.ndarray, b_stored: bool, ks: list[int]
-) -> list[int]:
-    """Per k in ks, the sum over points of max(rank in A - k, 0) for their k nearest in B.
+def _local(X: _Points, Y: _Points, k: Any, metric: str, engine: Engine = "numpy") -> Any:
+    kernels = numba_kernels(engine)
+    A, B, n = _pair(X, Y)
+    penalize = metric in ("trustworthiness", "all")
+    ks = _neighbor_counts(k, n, penalize)
+    unique, inverse = np.unique(ks, return_inverse=True)
+    counts = unique.tolist()
+    top = counts[-1]
 
-    A and B are points, or their distances when stored. The neighbors in B
-    come sorted by (distance, index), so the k nearest for each k are the
-    first k of the largest k's, and one count of their ranks serves every k.
-    """
-    n, top = len(A), max(ks)
+    def result(values: list[float]) -> float | np.ndarray:
+        return values[0] if np.ndim(k) == 0 else np.array(values)[inverse]
+
+    def score(penalties: Sequence[int]) -> float | np.ndarray:
+        return result(
+            [
+                1.0 - 2.0 * int(penalty) / (n * q * (2.0 * n - 3.0 * q - 1.0))
+                for penalty, q in zip(penalties, counts, strict=True)
+            ]
+        )
+
+    # The compiled path is for a single direction (continuity swaps the inputs).
+    if kernels:
+        penalties = kernels.trustworthiness_penalties(
+            A._distances if isinstance(A, Neighborhood) else A,
+            isinstance(A, Neighborhood),
+            B._nearest(top) if isinstance(B, Neighborhood) else B,
+            isinstance(B, Neighborhood),
+            np.array(counts, np.int64),
+        )
+        return score(penalties.sum(axis=0).tolist())
+
+    both = metric == "all"
+    trust = [0] * len(counts)
+    cont = [0] * len(counts)
+    hits = np.zeros(top + 1, dtype=np.int64)
     index = np.arange(n)
-    block = max(1, (1 << 22) // (n * (top + 2)))
-    penalty = [0] * len(ks)
+    ax = A._nearest(top) if isinstance(A, Neighborhood) and (both or not penalize) else None
+    by = B._nearest(top) if isinstance(B, Neighborhood) else None
+    for rows in _blocks(n, top + 2 if penalize else 8):
+        da = _rows(A, rows)
+        db = _rows(B, rows)
+        ny = by[rows] if by is not None else _nearest(db, top)
+        if penalize:
+            rank = _ranks_in(da, ny, index)
+            _add_penalties(trust, rank, counts)
+            if not both:
+                continue
+        nx = ax[rows] if ax is not None else _nearest(da, top)
+        if both:
+            # A pair first contributes at max(rank in X, rank in Y).
+            _add_penalties(cont, _ranks_in(db, nx, index), counts)
+            first = np.maximum(rank, index[:top] + 1)
+        else:
+            # Only the two short neighbor lists are needed. Equal indices
+            # sort next to each other, the X position before the Y position.
+            ids = np.concatenate((nx, ny), axis=1)
+            order = np.argsort(ids, axis=1, kind="stable")
+            ordered = np.take_along_axis(ids, order, axis=1)
+            matches = ordered[:, :-1] == ordered[:, 1:]
+            first = np.maximum(order[:, :-1][matches], order[:, 1:][matches] - top) + 1
+        hits += np.bincount(first.ravel(), minlength=top + 1)[: top + 1]
+
+    if metric == "trustworthiness":
+        return score(trust)
+    overlap = hits.cumsum()
+    recall = [int(overlap[q]) / (n * q) for q in counts]
+    if metric == "knn_recall":
+        return result(recall)
+    adjusted = result([r - q / (n - 1) for r, q in zip(recall, counts, strict=True)])
+    if metric == "lcmc":
+        return adjusted
+    return dict(
+        trustworthiness=score(trust),
+        continuity=score(cont),
+        knn_recall=result(recall),
+        lcmc=adjusted,
+    )
+
+
+def _blocks(n: int, width: int) -> Iterator[slice]:
+    block = max(1, (1 << 22) // (n * width))
     for start in range(0, n, block):
-        rows = index[start : start + block]
-        da, db = _rows(A, a_stored, rows), _rows(B, b_stored, rows)
-        neighbors = _nearest(db, top)
-        target = np.take_along_axis(da, neighbors, axis=1)[:, :, None]
-        # 1-based rank in A under the (distance, index) order.
-        rank = 1 + (da[:, None, :] < target).sum(axis=2)
-        rank += ((da[:, None, :] == target) & (index < neighbors[:, :, None])).sum(axis=2)
-        for q, k in enumerate(ks):
-            penalty[q] += int(np.maximum(rank[:, :k] - k, 0).sum())
-    return penalty
+        yield slice(start, min(start + block, n))
 
 
-def _rows(A: np.ndarray, stored: bool, rows: np.ndarray) -> np.ndarray:
+def _rows(A: _Space, rows: slice) -> np.ndarray:
     """Squared distances from the given rows to every row, inf at the row itself."""
-    if stored:
-        return A[rows]
+    if isinstance(A, Neighborhood):
+        return A._distances[rows]
     d = cdist(A[rows], A, "sqeuclidean")
-    d[np.arange(len(rows)), rows] = np.inf
+    d[np.arange(len(d)), np.arange(rows.start, rows.stop)] = np.inf
     return d
+
+
+def _ranks_in(d: np.ndarray, neighbors: np.ndarray, index: np.ndarray) -> np.ndarray:
+    """1-based ranks under (distance, index), shared by all requested k."""
+    target = np.take_along_axis(d, neighbors, axis=1)[:, :, None]
+    rank = 1 + (d[:, None, :] < target).sum(axis=2)
+    rank += ((d[:, None, :] == target) & (index < neighbors[:, :, None])).sum(axis=2)
+    return rank
+
+
+def _add_penalties(penalty: list[int], rank: np.ndarray, counts: list[int]) -> None:
+    for q, k in enumerate(counts):
+        penalty[q] += int(np.maximum(rank[:, :k] - k, 0).sum())
 
 
 def _nearest(d: np.ndarray, k: int) -> np.ndarray:
@@ -229,6 +354,130 @@ def _nearest(d: np.ndarray, k: int) -> np.ndarray:
     columns = np.nonzero(chosen)[1].reshape(len(d), k)  # increasing index in each row
     order = np.argsort(np.take_along_axis(d, columns, axis=1), axis=1, kind="stable")
     return np.take_along_axis(columns, order, axis=1)
+
+
+def _midranks(values: np.ndarray) -> np.ndarray:
+    """Centered average ranks. A tied group [lo, hi) has centered rank (lo+hi-n)/2."""
+    order = np.argsort(values, kind="stable")
+    sorted_values = values[order]
+    edges = np.flatnonzero(sorted_values[:-1] != sorted_values[1:]) + 1
+    if not edges.size:
+        raise ValueError("Spearman correlation requires at least two distinct distances per space")
+    bounds = np.r_[0, edges, len(values)]
+    ranks = np.empty(len(values))
+    ranks[order] = np.repeat((bounds[:-1] + bounds[1:] - len(values)) / 2, np.diff(bounds))
+    ranks.flags.writeable = False
+    return ranks
+
+
+def _correlation(a: np.ndarray, b: np.ndarray) -> float:
+    # A single reduction per product, without large temporary arrays.
+    aa = np.einsum("i,i", a, a)
+    bb = np.einsum("i,i", b, b)
+    return float(np.clip(np.einsum("i,i", a, b) / np.sqrt(aa * bb), -1.0, 1.0))
+
+
+def _pair_ranks(A: _Space, pairs: np.ndarray | None = None) -> np.ndarray:
+    if isinstance(A, Neighborhood) and pairs is None and A._ranks is not None:
+        return A._ranks
+    # Strict upper triangle. Squaring preserves the order of non-negative distances.
+    distances = (
+        squareform(A._distances, checks=False)
+        if isinstance(A, Neighborhood)
+        else pdist(A, "sqeuclidean")
+    )
+    if pairs is not None:
+        # A disconnected graph changes the population and hence the ranks.
+        return _midranks(distances[pairs])
+    ranks = _midranks(distances)
+    if isinstance(A, Neighborhood):
+        A._ranks = ranks
+    return ranks
+
+
+def distance_spearman(X: _Points, Y: _Points) -> float:
+    """Spearman correlation of Euclidean distances of all unordered pairs in X and Y.
+
+    Ties receive average ranks. A constant distance vector has undefined correlation.
+    """
+    A, B, _ = _pair(X, Y)
+    return _correlation(_pair_ranks(A), _pair_ranks(B))
+
+
+def centroid_spearman(X: ArrayLike, Y: ArrayLike, labels: ArrayLike) -> float:
+    """Spearman correlation of distances between the class means in X and Y.
+
+    Supply the original point matrices and one label per row. At least three
+    classes are needed, with nonconstant distances between their means.
+    """
+    A, B = as_matrix(X), as_matrix(Y, "Y")
+    if len(A) != len(B):
+        raise ValueError("X and Y must have the same number of rows")
+    y = _labels(labels)
+    if y.ndim != 1 or len(y) != len(A):
+        raise ValueError("labels must be a 1-D array with one label per row")
+    if y.dtype.kind not in "biufUS" and not (
+        y.dtype.kind == "O" and _kind(y[0]) in (Real, bool, str)
+    ):
+        raise TypeError("labels must hold numbers, strings or booleans")
+    _, ids, counts = np.unique(y, return_inverse=True, return_counts=True)
+    if len(counts) < 3:
+        raise ValueError("centroid_spearman requires at least three classes")
+
+    def means(Z: np.ndarray) -> np.ndarray:
+        sums = np.zeros((len(counts), Z.shape[1]))
+        np.add.at(sums, ids, Z)
+        return sums / counts[:, None]
+
+    return distance_spearman(means(A), means(B))
+
+
+def _geodesic_ranks(A: _Space, n: int, k: int) -> tuple[np.ndarray | None, np.ndarray]:
+    """Ranks of shortest paths on the undirected union of the k-NN edges."""
+    if isinstance(A, Neighborhood):
+        saved = A._geodesic
+        if saved is not None and saved[0] == k:
+            return saved[1], saved[2]
+        neighbors = A._nearest(k)
+        weights = np.take_along_axis(A._distances, neighbors, axis=1)
+    else:
+        neighbors = np.empty((n, k), dtype=np.int32)
+        weights = np.empty((n, k))
+        for rows in _blocks(n, 8):
+            d = _rows(A, rows)
+            neighbors[rows] = _nearest(d, k)
+            weights[rows] = np.take_along_axis(d, neighbors[rows], axis=1)
+
+    # Explicit zero edges connect duplicates. The length of a path is a sum
+    # of Euclidean lengths, not squared lengths.
+    np.sqrt(weights, out=weights)
+    graph = csr_matrix((weights.ravel(), neighbors.ravel(), np.arange(n + 1) * k), shape=(n, n))
+    paths = np.empty(n * (n - 1) // 2)
+    start = 0
+    for rows in _blocks(n, 8):
+        block = dijkstra(graph, directed=False, indices=np.arange(rows.start, rows.stop))
+        for i, row in enumerate(block, rows.start):
+            stop = start + n - i - 1
+            paths[start:stop] = row[i + 1 :]
+            start = stop
+    reachable = np.isfinite(paths)
+    pairs = None if reachable.all() else np.flatnonzero(reachable)
+    ranks = _midranks(paths if pairs is None else paths[pairs])
+    if isinstance(A, Neighborhood):
+        A._geodesic = k, pairs, ranks
+    return pairs, ranks
+
+
+def demap(X: _Points, Y: _Points, k: int = 10) -> float:
+    """DEMaP (Moon et al., 2019), using X as the reference manifold.
+
+    Compare shortest-path distances on the undirected Euclidean k-NN graph
+    of X with Euclidean distances in Y by Spearman correlation. Only distinct
+    reachable pairs enter. Use a single k in [1, N).
+    """
+    A, B, n = _pair(X, Y)
+    pairs, ranks = _geodesic_ranks(A, n, check_int(k, "k", 1, n - 1))
+    return _correlation(ranks, _pair_ranks(B, pairs))
 
 
 def _contingency(labels_true, labels_pred):

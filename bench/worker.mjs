@@ -14,6 +14,22 @@ const local = {
   tpeSphere: (nTrials, { seed }) => ub.minimize(
     p => (p.x - 1) ** 2 + p.y ** 2, { x: ub.uniform(-5, 5), y: ub.uniform(-5, 5) }, { nTrials, seed },
   ),
+  embeddingSearch: ub.neighborhoodScores && ((X, Y, layouts, shared) => {
+    const reference = shared ? new ub.Neighborhood(X) : X, { data, rows, cols } = Y;
+    let total = 0;
+    for (let t = 0; t < layouts; t++) {
+      const Z = { data: data.slice(), rows, cols };
+      for (let i = 0; i < rows; i++) Z.data[i * cols] += 0.05 * t * data[i * cols + 1];
+      const layout = shared ? new ub.Neighborhood(Z) : Z;
+      if (shared) {
+        for (const value of Object.values(ub.neighborhoodScores(reference, layout, 10))) total += value;
+      } else {
+        for (const score of [ub.trustworthiness, ub.continuity, ub.knnRecall, ub.lcmc]) total += score(X, Z, 10);
+      }
+      total += ub.distanceSpearman(reference, layout) + ub.demap(reference, layout, 10);
+    }
+    return total;
+  }),
   // Sheared copies of Y stand for the embeddings of a search.
   neighborhoodReuse: (X, Y, layouts) => {
     const reference = new ub.Neighborhood(X), ks = [5, 10, 20], { data, rows, cols } = Y;
@@ -76,5 +92,9 @@ console.log(JSON.stringify({ env: { runtime: `Node ${process.version}`, module: 
 function summary(result) {
   if (typeof result === 'number') return { value: result };
   if ('bestValue' in result) return { value: result.bestValue };
+  if ('knnRecall' in result) {
+    const { knnRecall, lcmc, trustworthiness, continuity } = result;
+    return { knn_recall: knnRecall, lcmc, trustworthiness, continuity };
+  }
   return { labels: Array.from(result.labels), centers: ub.toRows(result.centers), n_iter: result.nIter };
 }

@@ -23,7 +23,7 @@ class Case:
     args: tuple
     options: dict = field(default_factory=dict)
     # Measures computed from the result: "ari" (against the dataset's y),
-    # "qe" (mean squared distance to the nearest prototype) or "value".
+    # "qe" (mean squared distance to the nearest prototype) or a named score.
     quality: tuple = ("qe",)
     # Deterministic work: Python and JavaScript must give the same quality.
     parity: bool = True
@@ -96,6 +96,45 @@ CASES = [
     ),
     Case("som_olp digits", "som_olp", "digits", ("X", (10, 10)), OLP30),
     Case("trustworthiness", "trustworthiness", "embed", ("X", "Y", 10), quality=("value",)),
+    Case("knn_recall", "knn_recall", "embed", ("X", "Y", 10), quality=("value",)),
+    Case("lcmc", "lcmc", "embed", ("X", "Y", 10), quality=("value",)),
+    Case(
+        "neighborhood_scores",
+        "neighborhood_scores",
+        "embed",
+        ("X", "Y", 10),
+        quality=("trustworthiness", "continuity", "knn_recall", "lcmc"),
+    ),
+    Case(
+        "distance_spearman",
+        "distance_spearman",
+        "geometry",
+        ("X", "Y"),
+        quality=("value",),
+    ),
+    Case(
+        "centroid_spearman",
+        "centroid_spearman",
+        "embed",
+        ("X", "Y", "classes"),
+        quality=("value",),
+    ),
+    Case("demap", "demap", "geometry", ("X", "Y", 10), quality=("value",)),
+    # Score the same three layouts, separately or sharing the reference and each layout.
+    Case(
+        "embedding separate",
+        "embedding_search",
+        "geometry",
+        ("X", "Y", 3, False),
+        quality=("value",),
+    ),
+    Case(
+        "embedding shared",
+        "embedding_search",
+        "geometry",
+        ("X", "Y", 3, True),
+        quality=("value",),
+    ),
     # A search's pattern: one Neighborhood of X scores 5 embeddings, both metrics at 3 k.
     Case("neighborhood reuse", "neighborhood_reuse", "embed", ("X", "Y", 5), quality=("value",)),
     # Trained prototypes applied to new data: the dataset's centers, fixed.
@@ -196,7 +235,7 @@ def _noise(n, rng):
 
 def _embed(n, rng):
     X = rng.normal(size=(n, 16))
-    return {"X": X, "Y": X[:, :2] + 0.3 * rng.normal(size=(n, 2))}
+    return {"X": X, "Y": X[:, :2] + 0.3 * rng.normal(size=(n, 2)), "classes": np.arange(n) % 20}
 
 
 def _labels(n, rng):
@@ -214,6 +253,7 @@ DATA = {
     "latent784": (2_000, lambda n, rng: _latent(n, rng, 784)),
     "digits": (1_797, _digits),
     "embed": (3_000, _embed),
+    "geometry": (800, _embed),  # all-pairs shortest paths and distance ranks
     "labels": (1_000_000, _labels),
     "none": (0, lambda n, rng: {}),
 }

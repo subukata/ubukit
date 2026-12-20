@@ -86,15 +86,25 @@ they need not end at the trained `embedding`. For `rmcm` and `rscm`, the
 memberships depend on the points applied together
 ([applying trained prototypes](https://github.com/subukata/ubukit/blob/v0.4.0/docs/algorithms.md#applying-trained-prototypes)).
 
-A search that scores many embeddings of one `X` computes its distances once
-with `new Neighborhood(X)` (8 N^2 bytes), which both metrics take in place
-of `X`; an array of `k` gives a `Float64Array` with one value per `k`:
+Use `neighborhoodScores` to get trustworthiness, continuity, k-NN recall
+and LCMC in one pass, at one or several neighborhood sizes. For repeated
+calls, `new ub.Neighborhood(X)` stores distances (8 N² bytes) and keeps
+neighbor lists and ranks on demand. Plain arrays leave no cache behind.
 
 ```js
 const reference = new ub.Neighborhood(X);
-ub.trustworthiness(reference, m.embedding, 1);
-ub.continuity(reference, m.embedding, [1]);
+const layout = new ub.Neighborhood(m.embedding);
+const scores = ub.neighborhoodScores(reference, layout, [1]);
+scores.knnRecall; // Float64Array with one value per k
+ub.distanceSpearman(reference, layout);
+ub.demap(reference, layout, 2);
 ```
+
+The two correlations compare distances for all pairs (reachable pairs
+for DEMaP), using quadratic memory. With class labels,
+`ub.centroidSpearman(X, m.embedding, labels)` compares distances between
+class means using only the original matrices. Constant distances have
+undefined correlation and throw `RangeError`.
 
 Fitting runs synchronously. Every fitting function has a generator in `steps`
 that yields `{ iteration, result }` after each iteration (each epoch for

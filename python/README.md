@@ -94,9 +94,10 @@ they need not end at the trained `embedding`. For `rmcm` and `rscm`, the
 memberships depend on the points applied together
 ([applying trained prototypes](https://github.com/subukata/ubukit/blob/v0.4.0/docs/algorithms.md#applying-trained-prototypes)).
 
-A search that scores many embeddings of one `X` computes its distances once
-with `Neighborhood(X)` (8 N^2 bytes), which both metrics take in place of
-`X`; a list of `k` gives one value per `k`:
+Use `neighborhood_scores` to get trustworthiness, continuity, k-NN recall
+and LCMC in one pass, at one or several neighborhood sizes. For repeated
+calls, `Neighborhood(X)` stores distances (8 N² bytes) and keeps neighbor
+lists and ranks on demand. Plain arrays leave no cache behind.
 
 ```python
 reference = ub.Neighborhood(X)
@@ -108,8 +109,18 @@ def layout_loss(p):
 
 
 best = ub.minimize(layout_loss, {"lam": ub.loguniform(0.05, 5.0)}, n_trials=20)
-ub.continuity(reference, m.embedding, k=[5, 10, 20])  # an array of three values
+layout = ub.Neighborhood(m.embedding)
+scores = ub.neighborhood_scores(reference, layout, k=[5, 10, 20])
+scores["knn_recall"]  # one value per k
+ub.distance_spearman(reference, layout)
+ub.demap(reference, layout, k=10)
 ```
+
+The two correlations compare distances for all pairs (reachable pairs
+for DEMaP), using quadratic memory. With class labels,
+`ub.centroid_spearman(X, m.embedding, labels)` compares distances between
+class means using only the original matrices. Constant distances have
+undefined correlation and raise `ValueError`.
 
 `ub.steps` has every fitting function as a generator that yields after each
 iteration (each epoch for maps). `p.result()` is the `Result` the run would

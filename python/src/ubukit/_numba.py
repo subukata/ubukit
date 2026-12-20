@@ -294,7 +294,7 @@ def _row(A, stored, i):
 @njit(parallel=True, cache=False)
 def trustworthiness_penalties(A, a_stored, B, b_stored, ks):
     """Per point i and each k in ks, the sum over its k nearest neighbors j in B of
-    max(rank of j in A - k, 0); A and B are points, or their distances when stored.
+    max(rank of j in A - k, 0); A stores distances and B neighbor indices when prepared.
 
     Neighbors and ranks follow the (distance, index) order, as in ``trustworthiness``.
     """
@@ -302,20 +302,25 @@ def trustworthiness_penalties(A, a_stored, B, b_stored, ks):
     top = ks.max()
     penalty = np.zeros((n, ks.shape[0]), np.int64)
     for i in prange(n):
-        da, db = _row(A, a_stored, i), _row(B, b_stored, i)
-        # The top smallest of db, kept sorted by insertion: the k nearest for
-        # each k are the first k.
+        da = _row(A, a_stored, i)
         nearest = np.empty(top, np.int64)
-        size = 0
-        for j in range(n):
-            if size == top and db[j] >= db[nearest[top - 1]]:
-                continue
-            p = min(size, top - 1)
-            while p > 0 and db[nearest[p - 1]] > db[j]:
-                nearest[p] = nearest[p - 1]
-                p -= 1
-            nearest[p] = j
-            size = min(size + 1, top)
+        if b_stored:
+            for r in range(top):
+                nearest[r] = B[i, r]
+        else:
+            db = _distances(B, i)
+            # The top smallest of db, kept sorted by insertion: the k nearest for
+            # each k are the first k.
+            size = 0
+            for j in range(n):
+                if size == top and db[j] >= db[nearest[top - 1]]:
+                    continue
+                p = min(size, top - 1)
+                while p > 0 and db[nearest[p - 1]] > db[j]:
+                    nearest[p] = nearest[p - 1]
+                    p -= 1
+                nearest[p] = j
+                size = min(size + 1, top)
         for r in range(top):
             j = nearest[r]
             rank = 1

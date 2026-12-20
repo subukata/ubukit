@@ -9,6 +9,13 @@ versions keep the API and change results only to fix bugs, listed under
 
 ### Added
 
+- Five embedding metrics in Python and JavaScript. `knn_recall` and
+  `lcmc` measure neighbor overlap. `distance_spearman`, `demap` and
+  `centroid_spearman` compare the ordering of pairwise, shortest-path
+  and class-center distances with that in the embedding.
+- `neighborhood_scores` computes trustworthiness, continuity, k-NN
+  recall and LCMC together. A `Neighborhood` now keeps neighbor lists
+  and distance ranks on demand for reuse across calls.
 - `stvq` (soft topographic vector quantization) in Python and JavaScript,
   including `steps`, `apply` and `steps.apply`. The embedding gives the most
   probable unit's coordinates by default. The `continuous` option gives
