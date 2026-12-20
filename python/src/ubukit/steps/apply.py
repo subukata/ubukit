@@ -10,8 +10,9 @@ from .._cluster import apply_fcm as fcm
 from .._cluster import apply_kmeans as kmeans
 from .._cluster import apply_rcm as rcm
 from .._cluster import apply_rmcm as rmcm
+from .._cluster import apply_rscm as rscm
 from .._som import apply_batch_som as batch_som
 from .._som import apply_som as som
 from .._som import apply_som_olp as som_olp
 
-__all__ = ["batch_som", "efcm", "fcm", "kmeans", "rcm", "rmcm", "som", "som_olp"]
+__all__ = ["batch_som", "efcm", "fcm", "kmeans", "rcm", "rmcm", "rscm", "som", "som_olp"]

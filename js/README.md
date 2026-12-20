@@ -14,7 +14,7 @@ import * as ub from 'ubukit';
 
 const X = [[0, 0], [0.1, 0.2], [4, 4], [4.2, 3.9]];  // rows, or { data: Float64Array, rows, cols }
 
-const r = ub.fcm(X, 2, { m: 2, seed: 0 });           // also kmeans, efcm, rcm, rmcm
+const r = ub.fcm(X, 2, { m: 2, seed: 0 });           // also kmeans, efcm, rcm, rmcm, rscm
 r.centers; r.membership; r.labels; r.nIter; r.stopReason; r.history;
 ub.toRows(r.centers);                                 // matrices are { data, rows, cols }
 
@@ -29,9 +29,15 @@ Every fit returns a Result: `centers` (K, D), `labels` (N), `membership`
 (N, K; `null` for `kmeans`, `som` and `batchSom`), for the maps `embedding`
 (N, Q) and `unitCoordinates` (K, Q), `nIter`, `stopReason` (`'tol'`,
 `'schedule'` or `'limit'`) and `history`, the objective at each assignment
-(empty for `rcm`, `rmcm`, `som` and `batchSom`, which have none). A map's
+(empty for `rcm`, `rmcm`, `rscm`, `som` and `batchSom`, which have none). A map's
 unit `j` sits at row `j` of `unitCoordinates`, `(row, col)` on a grid with
 `j = row * cols + col`, and has the prototype in row `j` of `centers`.
+
+Both `rmcm(X, k, { delta })` and `rscm(X, k, { delta })` use the points
+within distance `delta`, including the point itself. If three neighbors
+belong to one cluster and one to another, `rmcm` gives the point memberships
+of 3/4 and 1/4. `rscm` (πRSCM) gives it 1/2 and 1/2. These memberships
+weight the center update.
 
 A Result is the state of its last iteration: `labels` and `membership` come
 from the last assignment and `centers` from the update after it, so
@@ -63,8 +69,8 @@ ub.apply.fcm(added, r.centers, { m: 2 }).membership;   // the m that r was train
 
 Each method assigns once, except `somOlp`, whose memberships iterate with
 the map fixed until they settle, so for the points the map was trained on
-they need not end at the trained `embedding`; `rmcm`'s memberships depend on
-the points applied together
+they need not end at the trained `embedding`. For `rmcm` and `rscm`, the
+memberships depend on the points applied together
 ([applying trained prototypes](https://github.com/subukata/ubukit/blob/v0.4.0/docs/algorithms.md#applying-trained-prototypes)).
 
 A search that scores many embeddings of one `X` computes its distances once

@@ -15,7 +15,7 @@ import ubukit as ub
 
 X = np.random.default_rng(0).normal(size=(500, 2))
 
-r = ub.fcm(X, 3, m=2.0, seed=0)  # also kmeans, efcm, rcm, rmcm
+r = ub.fcm(X, 3, m=2.0, seed=0)  # also kmeans, efcm, rcm, rmcm, rscm
 r.centers, r.membership, r.labels, r.n_iter, r.stop_reason, r.history
 
 m = ub.som_olp(X, (8, 8), lam=0.5, gamma=1.0)  # also som, batch_som
@@ -36,9 +36,15 @@ Every fit returns a `Result`: `centers` (K, D), `labels` (N,), `membership`
 (N, K; `None` for `kmeans`, `som` and `batch_som`), for the maps `embedding`
 (N, Q) and `unit_coordinates` (K, Q), `n_iter`, `stop_reason` (`"tol"`,
 `"schedule"` or `"limit"`) and `history`, the objective at each assignment
-(empty for `rcm`, `rmcm`, `som` and `batch_som`, which have none). A map's
+(empty for `rcm`, `rmcm`, `rscm`, `som` and `batch_som`, which have none). A map's
 unit `j` sits at `unit_coordinates[j]`, `(row, col)` on a grid with
 `j = row * cols + col`, and has the prototype `centers[j]`.
+
+Both `rmcm(X, k, delta=...)` and `rscm(X, k, delta=...)` use the points
+within distance `delta`, including the point itself. If three neighbors
+belong to one cluster and one to another, `rmcm` gives the point memberships
+of 3/4 and 1/4. `rscm` (πRSCM) gives it 1/2 and 1/2. These memberships
+weight the center update.
 
 A Result is the state of its last iteration: `labels` and `membership` come
 from the last assignment and `centers` from the update after it, so
@@ -71,8 +77,8 @@ ub.apply.fcm(X_new, r.centers, m=2.0).membership  # the m that r was trained wit
 
 Each method assigns once, except `som_olp`, whose memberships iterate with
 the map fixed until they settle, so for the points the map was trained on
-they need not end at the trained `embedding`; `rmcm`'s memberships depend on
-the points applied together
+they need not end at the trained `embedding`. For `rmcm` and `rscm`, the
+memberships depend on the points applied together
 ([applying trained prototypes](https://github.com/subukata/ubukit/blob/v0.4.0/docs/algorithms.md#applying-trained-prototypes)).
 
 A search that scores many embeddings of one `X` computes its distances once

@@ -58,6 +58,7 @@ CASES = [
     ("rcm", "blobs", [3], {"init": "centers", "alpha": 1.3}),
     ("rcm", "blobs", [3], {"init": "centers", "alpha": 1.2, "beta": 0.4, "p": 2.0}),
     ("rmcm", "blobs", [3], {"init": "centers", "delta": 0.8}),
+    ("rscm", "probe", [3], {"init": "centers", "delta": 3.0}),
     ("batch_som", "blobs", [[3, 4]], {"init": "grid_init", "epochs": 8}),
     ("batch_som", "blobs", [[3, 4]], {"epochs": 8}),
     ("som", "blobs", [[3, 4]], {"init": "grid_init", "epochs": 2, "shuffle": False}),
@@ -76,6 +77,7 @@ CASES = [
     # A p whose reciprocal overflows: (1 + 0)^(1/p) is 1, which JavaScript's ** is not.
     ("apply.rcm", "probe", ["centers"], {"alpha": 1.3, "beta": 0.0, "p": 1e-320}),
     ("apply.rmcm", "probe", ["centers"], {"delta": 1.5}),
+    ("apply.rscm", "blobs", ["centers"], {"delta": 2.5}),
     ("apply.som", "probe", ["grid_init", [3, 4]], {}),
     ("apply.batch_som", "probe", ["grid_init", [3, 4]], {}),
     ("apply.som_olp", "probe", ["grid_init", [3, 4]], {"lam": 0.5, "gamma": 1.0}),

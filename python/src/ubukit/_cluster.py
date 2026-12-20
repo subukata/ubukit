@@ -336,15 +336,8 @@ def rmcm(
         delta: neighborhood radius (Euclidean, inclusive); required, by name.
         max_edges: refuse graphs with more directed edges than this.
     """
-    assign, prepare = _rmcm(delta, max_edges)
-    max_iter = check_max_iter(max_iter)
-    data, V = start(X, k, init, seed, prepare)
-    step = lloyd(assign)
-    return (
-        yield from iterate(
-            data, V, step, stopping=Tolerance(0.0, max_iter), view=_soft, prepare=prepare
-        )
-    )
+    assign, prepare = _neighborhood_rule(delta, max_edges, upper=False)
+    return (yield from _fit_neighbors(X, k, init, max_iter, seed, assign, prepare))
 
 
 def apply_rmcm(
@@ -356,12 +349,66 @@ def apply_rmcm(
     depend on the points given with it: X given whole and X given in parts
     differ, and a point given alone gets the hard assignment of k-means.
     """
-    assign, prepare = _rmcm(delta, max_edges)
+    assign, prepare = _neighborhood_rule(delta, max_edges, upper=False)
     return (yield from _applied(X, centers, assign, prepare))
 
 
-def _rmcm(delta: float, max_edges: int) -> tuple[Assign, Callable[..., Data]]:
-    """RMCM's assignment, and the preparation that builds each data set's graph."""
+def rscm(
+    X: ArrayLike,
+    k: int,
+    *,
+    delta: float,
+    init: Init = "k-means++",
+    max_iter: int | None = 300,
+    max_edges: int = 10_000_000,
+    seed: int | None = None,
+) -> Steps:
+    """Rough set c-means with normalized upper approximations (πRSCM).
+
+    Each point shares unit membership equally among the clusters represented
+    in its delta-neighborhood, including itself. These shares weight the
+    center update. Tied labels go to the lowest index.
+
+    Args:
+        delta: neighborhood radius (Euclidean, inclusive); required, by name.
+        max_edges: refuse graphs with more directed edges than this.
+    """
+    assign, prepare = _neighborhood_rule(delta, max_edges, upper=True)
+    return (yield from _fit_neighbors(X, k, init, max_iter, seed, assign, prepare))
+
+
+def apply_rscm(
+    X: ArrayLike, centers: ArrayLike, *, delta: float, max_edges: int = 10_000_000
+) -> Steps:
+    """Normalized upper approximations for fixed ``centers`` (``ubukit.apply.rscm``).
+
+    Neighborhoods are built within X, so a point given alone gets the
+    nearest-center assignment.
+    """
+    assign, prepare = _neighborhood_rule(delta, max_edges, upper=True)
+    return (yield from _applied(X, centers, assign, prepare))
+
+
+def _fit_neighbors(
+    X: ArrayLike,
+    k: int,
+    init: Init,
+    max_iter: int | None,
+    seed: int | None,
+    assign: Assign,
+    prepare: Callable[..., Data],
+) -> Steps:
+    max_iter = check_max_iter(max_iter)
+    data, V = start(X, k, init, seed, prepare)
+    return iterate(
+        data, V, lloyd(assign), stopping=Tolerance(0.0, max_iter), view=_soft, prepare=prepare
+    )
+
+
+def _neighborhood_rule(
+    delta: float, max_edges: int, *, upper: bool
+) -> tuple[Assign, Callable[..., Data]]:
+    """Share each point's mass among neighbors (RMCM) or their distinct clusters (RSCM)."""
     delta = check_float(delta, "delta", 0.0)
     max_edges = check_int(max_edges, "max_edges", 1)
 
@@ -373,7 +420,13 @@ def _rmcm(delta: float, max_edges: int) -> tuple[Assign, Callable[..., Data]]:
     def assign(data, D):
         n = len(D)
         H = sparse.csr_matrix((np.ones(n), D.argmin(axis=1), np.arange(n + 1)), shape=D.shape)
-        return (data.P @ H).toarray(), None
+        R = data.P @ H
+        if upper:
+            # All contributions are positive, so each stored entry represents
+            # one distinct cluster. Each point is its own neighbor.
+            counts = np.diff(R.indptr)
+            R.data[:] = np.repeat(1.0 / counts, counts)
+        return R.toarray(), None
 
     return assign, prepare
 
@@ -393,7 +446,7 @@ def _applied(
 
 @dataclass(frozen=True, slots=True, eq=False)
 class _Neighbors(Data):
-    """The data of rmcm with their row-normalized delta-neighborhood graph P."""
+    """The data of rmcm and rscm with their row-normalized delta-neighborhood graph P."""
 
     P: sparse.csr_matrix
 

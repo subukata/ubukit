@@ -14,6 +14,7 @@ import {
 /** @typedef {import('./core.js').Result} Result */
 /** @typedef {import('./core.js').Progress} Progress */
 /** @typedef {{ init?: 'k-means++' | MatrixLike, maxIter?: number, seed?: number }} Common */
+/** @typedef {{ delta: number, maxEdges?: number }} NeighborhoodOptions */
 
 /** The view of soft and rough clusterings: memberships are the state, copied (see iterate). */
 const soft = loop => fitted(loop, argmaxRows(loop.state), copyMatrix(loop.state));
@@ -272,34 +273,63 @@ function rough(alpha, beta, p) {
  * Rough membership c-means: R = P H with P the row-normalized
  * delta-neighborhood graph (self included) and H the nearest-center one-hot.
  * delta, the neighborhood radius, is a required option.
- * @param {MatrixLike} X @param {number} k @param {Common & { delta: number, maxEdges?: number }} options
+ * @param {MatrixLike} X @param {number} k @param {Common & NeighborhoodOptions} options
  * @returns {Generator<Progress, Result, MatrixLike | undefined>}
  */
 export function* rmcm(X, k, options) {
-  const { delta, init = 'k-means++', maxIter = 300, maxEdges = 10_000_000, seed, ...unknown } = named(options);
-  rejectUnknown(unknown);
-  const { assign, prepare } = roughMembership(delta, maxEdges);
-  checkMaxIter(maxIter);
-  const { data, V } = start(X, k, init, seed, prepare);
-  return yield* iterate(data, V, lloyd({ assign }), { stopping: tolerance(0, maxIter), view: soft, prepare });
+  return yield* fitNeighbors(X, k, options, neighborShares);
 }
 
 /**
  * The rough memberships of X for the fixed centers (apply.rmcm). The neighborhoods are those
  * within X, so the memberships of a point depend on the points given with it: X given whole and
  * X given in parts differ, and a point given alone gets the hard assignment of k-means.
- * @param {MatrixLike} X @param {MatrixLike} centers @param {{ delta: number, maxEdges?: number }} options
+ * @param {MatrixLike} X @param {MatrixLike} centers @param {NeighborhoodOptions} options
  * @returns {Generator<Progress, Result, MatrixLike | undefined>}
  */
 export function* applyRmcm(X, centers, options) {
-  const { delta, maxEdges = 10_000_000, ...unknown } = named(options);
-  rejectUnknown(unknown);
-  const { assign, prepare } = roughMembership(delta, maxEdges);
-  return yield* applied(X, centers, assign, prepare);
+  return yield* applyNeighbors(X, centers, options, neighborShares);
 }
 
-/** RMCM's assignment, and the preparation that builds each data set's graph. */
-function roughMembership(delta, maxEdges) {
+/**
+ * Rough set c-means with normalized upper approximations (πRSCM). Each point shares unit
+ * membership equally among the clusters represented in its inclusive delta-neighborhood.
+ * These shares weight the center update. Tied labels go to the lowest index.
+ * @param {MatrixLike} X @param {number} k @param {Common & NeighborhoodOptions} options
+ * @returns {Generator<Progress, Result, MatrixLike | undefined>}
+ */
+export function* rscm(X, k, options) {
+  return yield* fitNeighbors(X, k, options, upperShares);
+}
+
+/**
+ * Normalized upper approximations for fixed centers (apply.rscm). Neighborhoods are built
+ * within X, so a point given alone gets the nearest-center assignment.
+ * @param {MatrixLike} X @param {MatrixLike} centers @param {NeighborhoodOptions} options
+ * @returns {Generator<Progress, Result, MatrixLike | undefined>}
+ */
+export function* applyRscm(X, centers, options) {
+  return yield* applyNeighbors(X, centers, options, upperShares);
+}
+
+function fitNeighbors(X, k, options, share) {
+  const { delta, init = 'k-means++', maxIter = 300, maxEdges = 10_000_000, seed, ...unknown } = named(options);
+  rejectUnknown(unknown);
+  const { assign, prepare } = neighborhoodRule(delta, maxEdges, share);
+  checkMaxIter(maxIter);
+  const { data, V } = start(X, k, init, seed, prepare);
+  return iterate(data, V, lloyd({ assign }), { stopping: tolerance(0, maxIter), view: soft, prepare });
+}
+
+function applyNeighbors(X, centers, options, share) {
+  const { delta, maxEdges = 10_000_000, ...unknown } = named(options);
+  rejectUnknown(unknown);
+  const { assign, prepare } = neighborhoodRule(delta, maxEdges, share);
+  return applied(X, centers, assign, prepare);
+}
+
+/** Share each point's mass among neighbors (RMCM) or their distinct clusters (RSCM). */
+function neighborhoodRule(delta, maxEdges, share) {
   checkNumber(delta, 'delta', 0);
   checkInt(maxEdges, 'maxEdges', 1);
   return {
@@ -309,14 +339,28 @@ function roughMembership(delta, maxEdges) {
       return { ...d, graph: neighborhood(d.X, delta, maxEdges) };
     },
     assign: ({ graph }, D) => {
-      const labels = argminRows(D), n = labels.length, k = D.cols, R = { data: new Float64Array(n * k), rows: n, cols: k };
-      for (let i = 0; i < n; i++) {
-        const first = graph.offsets[i], end = graph.offsets[i + 1];
-        for (let e = first; e < end; e++) R.data[i * k + labels[graph.neighbors[e]]] += 1 / (end - first);
-      }
-      return { U: R, value: null };
+      const labels = argminRows(D), n = labels.length, k = D.cols, U = new Float64Array(n * k);
+      for (let i = 0; i < n; i++) share(U, i, k, graph, labels);
+      return { U: { data: U, rows: n, cols: k }, value: null };
     },
   };
+}
+
+function neighborShares(U, i, k, { offsets, neighbors }, labels) {
+  const first = offsets[i], end = offsets[i + 1];
+  for (let e = first; e < end; e++) U[i * k + labels[neighbors[e]]] += 1 / (end - first);
+}
+
+function upperShares(U, i, k, { offsets, neighbors }, labels) {
+  let count = 0;
+  for (let e = offsets[i]; e < offsets[i + 1]; e++) {
+    const at = i * k + labels[neighbors[e]];
+    if (U[at] === 0) {
+      U[at] = 1;
+      count++;
+    }
+  }
+  for (let j = 0; j < k; j++) U[i * k + j] /= count;
 }
 
 /** A soft or rough clustering applied: one assignment, the centers fixed. */

@@ -11,6 +11,7 @@ for (const [name, fit] of [
   ['rcm', () => ub.rcm(X, 3, { seed: 0 })],
   ['exrcm', () => ub.rcm(X, 3, { p: 2, beta: 0.3, seed: 0 })],
   ['rmcm', () => ub.rmcm(X, 3, { delta: 0.5, seed: 0 })],
+  ['rscm', () => ub.rscm(X, 3, { delta: 0.5, seed: 0 })],
 ]) {
   test(`${name} recovers the blobs`, () => {
     const r = fit();
@@ -98,6 +99,17 @@ test('a point on a center gets all of its membership, shared among centers on it
   U.forEach((row, i) => row.forEach((u, c) => assert.ok(Math.abs(u - expected[i][c]) <= 1e-300, `${i},${c}: ${u}`)));
 });
 
+test('rscm weights each represented cluster once per point', () => {
+  // At 2 the neighborhood is {0, 2, 3}, split 1 to 2 between the centers.
+  const points = [[0], [2], [3], [6]], options = { init: [[5], [0]], delta: 2, maxIter: 1 };
+  assert.deepEqual(ub.toRows(ub.rmcm(points, 2, options).membership)[1], [1 / 3, 2 / 3]);
+  const r = ub.rscm(points, 2, options);
+  assert.deepEqual(ub.toRows(r.membership), [[0, 1], [0.5, 0.5], [0.5, 0.5], [1, 0]]);
+  assert.deepEqual(ub.toRows(r.centers), [[4.25], [1.25]]);
+  assert.deepEqual(Array.from(r.labels), [1, 0, 0, 0]);
+  assert.equal(r.history.length, 0);
+});
+
 test('fewer distinct points than clusters', () => {
   // k-means++ must repeat a seed; its empty cell keeps it and the centers stay on the data
   // (efcm's soft weights, e^-20 from the other point, leave them about 1e-8 away).
@@ -107,6 +119,7 @@ test('fewer distinct points than clusters', () => {
       ['kmeans', () => ub.kmeans(P, k, { seed: 0 })], ['fcm', () => ub.fcm(P, k, { seed: 0 })],
       ['efcm', () => ub.efcm(P, k, { seed: 0, tau: 0.1 })], ['rcm', () => ub.rcm(P, k, { seed: 0 })],
       ['rmcm', () => ub.rmcm(P, k, { delta: 0.5, seed: 0 })],
+      ['rscm', () => ub.rscm(P, k, { delta: 0.5, seed: 0 })],
     ]) {
       const r = fit();
       for (const c of ub.toRows(r.centers)) assert.ok(Math.min(Math.hypot(c[0], c[1]), Math.hypot(c[0] - 1, c[1] - 1)) < 1e-6, `${name} k=${k}: ${c}`);
