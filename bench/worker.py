@@ -118,11 +118,33 @@ def _ubukit(ub) -> dict:
             total += float(ub.continuity(reference, Z, ks).sum())
         return total
 
+    def embedding_search(X, Y, layouts, shared):
+        reference = ub.Neighborhood(X) if shared else X
+        total = 0.0
+        for t in range(layouts):
+            Z = Y.copy()
+            Z[:, 0] += 0.05 * t * Y[:, 1]
+            if shared:
+                Z = ub.Neighborhood(Z)
+                total += sum(ub.neighborhood_scores(reference, Z, 10).values())
+            else:
+                for score in (
+                    ub.trustworthiness,
+                    ub.continuity,
+                    ub.knn_recall,
+                    ub.lcmc,
+                ):
+                    total += score(X, Z, 10)
+            total += ub.distance_spearman(reference, Z) + ub.demap(reference, Z, 10)
+        return total
+
     # Every public function, so a commit compared with --compare may lack some.
     functions = {name: getattr(ub, name) for name in ub.__all__ if name.islower()}
     applying = getattr(ub, "apply", None)
     if applying is not None:
         functions |= {f"apply.{name}": getattr(applying, name) for name in applying.__all__}
+    if "neighborhood_scores" in functions:
+        functions["embedding_search"] = embedding_search
     return functions | {"tpe_sphere": tpe_sphere, "neighborhood_reuse": neighborhood_reuse}
 
 

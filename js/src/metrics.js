@@ -1,5 +1,5 @@
-/** External agreement (ARI, AMI) and neighborhood preservation (trustworthiness, continuity). */
-import { checkInt, isList, matrix, named, rejectUnknown } from './core.js';
+/** External agreement and local and global embedding quality. */
+import { checkInt, isList, matrix, named, rejectUnknown, rowSqdist } from './core.js';
 
 /** @typedef {ArrayLike<number | bigint | string | boolean>} Labels A labeling: an array or typed array of values. */
 
@@ -51,16 +51,14 @@ export function ami(labelsTrue, labelsPred, options) {
   return (mi - emi) / denominator;
 }
 
-/** The distances each Neighborhood holds; only this module reads them. */
+/** Private storage scoped to the explicit snapshot, never to a mutable input array. */
 const STORED = new WeakMap();
 
 /**
- * The pairwise distances of N points, computed once to score many
- * embeddings of them: trustworthiness and continuity take it in place of the
- * points and give the same values without computing their distances again,
- * which is most of the work when the points have many features. It holds
- * the N x N squared distances, from direct differences as the metrics
- * compute them, in 8 N^2 bytes (72 MB for N = 3,000), and never changes.
+ * A snapshot for scoring many embeddings or using several metrics.
+ * Stores squared distances in 8 N² bytes. On demand it also retains the
+ * largest requested neighbor list, pairwise ranks and geodesic ranks for
+ * the last DEMaP k. Raw points retain no work between calls.
  */
 export class Neighborhood {
   /** @param {import('./core.js').MatrixLike} X */
@@ -73,6 +71,10 @@ export class Neighborhood {
 }
 
 /** @typedef {import('./core.js').MatrixLike | Neighborhood} Points */
+/**
+ * @template T
+ * @typedef {{trustworthiness: T, continuity: T, knnRecall: T, lcmc: T}} Scores
+ */
 
 /**
  * @overload
@@ -94,42 +96,7 @@ export class Neighborhood {
  * @returns {number | Float64Array}
  */
 export function trustworthiness(X, Y, k = 5) {
-  const a = points(X, 'X'), b = points(Y, 'Y'), n = a.n;
-  if (b.n !== n) throw new RangeError('X and Y must have the same number of rows');
-  // Each k is checked before the list is copied, holes of a sparse array too.
-  const list = isList(k) ? /** @type {ArrayLike<number>} */ (k) : [/** @type {number} */ (k)];
-  if (!list.length) throw new RangeError('k must be a number or a non-empty array of numbers');
-  for (let e = 0; e < list.length; e++) {
-    checkInt(list[e], 'k', 1);
-    if (!(2 * list[e] < n)) throw new RangeError('k must satisfy 1 <= k < n / 2');
-  }
-  const ks = Array.from(list);
-  // A reduction, not Math.max(...ks): spreading a long list overflows the stack.
-  const top = ks.reduce((a, b) => Math.max(a, b)), penalty = ks.map(() => 0);
-  const da = new Float64Array(n), db = new Float64Array(n), nearest = new Int32Array(top);
-  for (let i = 0; i < n; i++) {
-    a.row(i, da);
-    b.row(i, db);
-    // The top smallest of db by (distance, index), kept sorted by insertion:
-    // the k nearest for each k are the first k.
-    let size = 0;
-    for (let j = 0; j < n; j++) {
-      if (size === top && db[j] >= db[nearest[top - 1]]) continue;
-      let p = Math.min(size, top - 1);
-      while (p > 0 && db[nearest[p - 1]] > db[j]) nearest[p] = nearest[p - 1], p--;
-      nearest[p] = j;
-      size = Math.min(size + 1, top);
-    }
-    for (let r = 0; r < top; r++) {
-      const j = nearest[r], target = da[j];
-      let rank = 1;
-      for (let l = 0; l < n; l++) if (da[l] < target || (da[l] === target && l < j)) rank++;
-      // A plain loop: a callback would capture rank, which V8 then keeps in memory.
-      for (let e = 0; e < ks.length; e++) if (r < ks[e]) penalty[e] += Math.max(rank - ks[e], 0);
-    }
-  }
-  const values = ks.map((q, e) => 1 - (2 * penalty[e]) / (n * q * (2 * n - 3 * q - 1)));
-  return isList(k) ? Float64Array.from(values) : values[0];
+  return local(X, Y, k, 'trustworthiness');
 }
 
 /**
@@ -143,64 +110,407 @@ export function trustworthiness(X, Y, k = 5) {
  * @returns {Float64Array}
  */
 /**
- * Continuity of embedding Y of X: trustworthiness with the roles swapped.
+ * Continuity of embedding Y of X, trustworthiness with the roles swapped.
  * @param {Points} X @param {Points} Y @param {number | ArrayLike<number>} [k]
  * @returns {number | Float64Array}
  */
 export function continuity(X, Y, k = 5) {
-  return trustworthiness(Y, X, /** @type {any} */ (k));
+  return local(Y, X, k, 'trustworthiness');
 }
 
-/** The squared-distance rows of points, or of the distances a Neighborhood holds. */
+/**
+ * @overload
+ * @param {Points} X @param {Points} Y @param {number} [k]
+ * @returns {number}
+ */
+/**
+ * @overload
+ * @param {Points} X @param {Points} Y @param {ArrayLike<number>} k
+ * @returns {Float64Array}
+ */
+/**
+ * Mean fraction of the k nearest neighbors in X retained in Y. One k or an array, 1 <= k < N.
+ * @param {Points} X @param {Points} Y @param {number | ArrayLike<number>} [k]
+ * @returns {number | Float64Array}
+ */
+export function knnRecall(X, Y, k = 5) {
+  return local(X, Y, k, 'knnRecall');
+}
+
+/**
+ * @overload
+ * @param {Points} X @param {Points} Y @param {number} [k]
+ * @returns {number}
+ */
+/**
+ * @overload
+ * @param {Points} X @param {Points} Y @param {ArrayLike<number>} k
+ * @returns {Float64Array}
+ */
+/**
+ * Local continuity meta-criterion, k-NN recall minus k / (N - 1). One k or an array, 1 <= k < N.
+ * @param {Points} X @param {Points} Y @param {number | ArrayLike<number>} [k]
+ * @returns {number | Float64Array}
+ */
+export function lcmc(X, Y, k = 5) {
+  return local(X, Y, k, 'lcmc');
+}
+
+/**
+ * @overload
+ * @param {Points} X @param {Points} Y @param {number} [k]
+ * @returns {Scores<number>}
+ */
+/**
+ * @overload
+ * @param {Points} X @param {Points} Y @param {ArrayLike<number>} k
+ * @returns {Scores<Float64Array>}
+ */
+/**
+ * Trustworthiness, continuity, k-NN recall and LCMC in one pass.
+ * Each value is a number for one k or a Float64Array in the supplied order
+ * for several. Each k must satisfy 1 <= k < N / 2.
+ * @param {Points} X @param {Points} Y @param {number | ArrayLike<number>} [k]
+ * @returns {Scores<number> | Scores<Float64Array>}
+ */
+export function neighborhoodScores(X, Y, k = 5) {
+  return local(X, Y, k, 'all');
+}
+
 function points(Z, name) {
   const stored = STORED.get(Z);
-  if (stored) {
-    const { n, data } = stored;
-    return { n, row: (i, out) => out.set(data.subarray(i * n, (i + 1) * n)) };
-  }
+  if (stored) return stored;
   const M = matrix(Z, name);
-  return { n: M.rows, row: (i, out) => distances(M, i, out) };
+  return { n: M.rows, M };
 }
 
-/** Squared distances from row i of M to every row, Infinity at i itself. */
-function distances(M, i, out) {
-  const { rows: n, cols: d, data } = M;
-  for (let j = 0; j < n; j++) {
-    let s = 0;
-    for (let f = 0; f < d; f++) s += (data[i * d + f] - data[j * d + f]) ** 2;
-    out[j] = s;
+function pair(X, Y) {
+  const a = points(X, 'X'), b = points(Y, 'Y');
+  if (a.n !== b.n) throw new RangeError('X and Y must have the same number of rows');
+  return [a, b];
+}
+
+function neighborCounts(k, n, penalize) {
+  // Check each entry, including sparse holes, before copying any array.
+  const list = isList(k) ? k : [k];
+  if (!list.length) throw new RangeError('k must be a number or a non-empty array of numbers');
+  for (let e = 0; e < list.length; e++) {
+    checkInt(list[e], 'k', 1);
+    if (penalize && 2 * list[e] >= n) throw new RangeError('k must satisfy 1 <= k < n / 2');
+    if (list[e] >= n) throw new RangeError('k must satisfy 1 <= k < n');
   }
+  return list;
+}
+
+/** Squared distances from i, excluding the query itself. */
+function distances(M, i, out) {
+  rowSqdist(M.data, i * M.cols, M.data, M.rows, M.cols, out, 0);
   out[i] = Infinity;
+  return out;
+}
+
+function row(a, i, buffer) {
+  return a.data ? a.data.subarray(i * a.n, (i + 1) * a.n) : distances(a.M, i, buffer);
+}
+
+// Stable insertion in index order. A single top list serves every smaller k.
+function nearest(d, out) {
+  const top = out.length;
+  let size = 0;
+  for (let j = 0; j < d.length; j++) {
+    if (size === top && d[j] >= d[out[top - 1]]) continue;
+    let p = Math.min(size, top - 1);
+    while (p > 0 && d[out[p - 1]] > d[j]) out[p] = out[p - 1], p--;
+    out[p] = j;
+    size = Math.min(size + 1, top);
+  }
+  return out;
+}
+
+// Prepared spaces keep the largest list. Raw input uses just one row of scratch space.
+function neighborRows(a, top) {
+  if (!a.data) {
+    const buffer = new Int32Array(top);
+    return (i, d) => nearest(d, buffer);
+  }
+  if (!a.neighbors || a.top < top) {
+    const indices = new Int32Array(a.n * top);
+    for (let i = 0; i < a.n; i++) nearest(row(a, i, null), indices.subarray(i * top, (i + 1) * top));
+    a.neighbors = indices;
+    a.top = top;
+  }
+  return i => a.neighbors.subarray(i * a.top, i * a.top + top);
+}
+
+// The rank in X of each neighbor in Y also gives its first contribution
+// to overlap, at max(rank in X, rank in Y).
+function addPenalties(d, neighbors, ks, penalty, hits) {
+  for (let r = 0; r < neighbors.length; r++) {
+    const j = neighbors[r], target = d[j];
+    let rank = 1;
+    for (let l = 0; l < d.length; l++) if (d[l] < target || (d[l] === target && l < j)) rank++;
+    for (let e = 0; e < ks.length; e++) if (r < ks[e]) penalty[e] += Math.max(rank - ks[e], 0);
+    if (hits && rank <= neighbors.length) hits[Math.max(rank, r + 1)]++;
+  }
+}
+
+function local(X, Y, k, metric) {
+  const [a, b] = pair(X, Y), n = a.n;
+  const both = metric === 'all', penalize = both || metric === 'trustworthiness';
+  const list = neighborCounts(k, n, penalize);
+  const ks = Array.from(new Set(list)), top = ks.reduce((a, b) => Math.max(a, b));
+  const trust = ks.map(() => 0), cont = ks.map(() => 0);
+  const hits = new Float64Array(top + 1);
+  const ax = both || !penalize ? neighborRows(a, top) : null, by = neighborRows(b, top);
+  const x = new Float64Array(n), y = new Float64Array(n);
+  const positions = penalize ? null : new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    const da = row(a, i, x), db = row(b, i, y), ny = by(i, db);
+    if (penalize) {
+      addPenalties(da, ny, ks, trust, both ? hits : null);
+      if (both) addPenalties(db, ax(i, da), ks, cont, null);
+    } else {
+      const nx = ax(i, da);
+      for (let j = 0; j < top; j++) positions[nx[j]] = j + 1;
+      for (let j = 0; j < top; j++) {
+        const rank = positions[ny[j]];
+        if (rank) hits[Math.max(rank, j + 1)]++;
+      }
+      for (let j = 0; j < top; j++) positions[nx[j]] = 0;
+    }
+  }
+  function result(fn) {
+    if (!isList(k)) return fn(ks[0], 0);
+    const values = new Map(ks.map((q, i) => [q, fn(q, i)]));
+    return Float64Array.from(list, q => values.get(q));
+  }
+  const score = penalty => result((q, e) => 1 - 2 * penalty[e] / (n * q * (2 * n - 3 * q - 1)));
+  if (metric === 'trustworthiness') return score(trust);
+  for (let j = 1; j <= top; j++) hits[j] += hits[j - 1];
+  const recall = q => hits[q] / (n * q), adjusted = q => recall(q) - q / (n - 1);
+  if (metric === 'knnRecall') return result(recall);
+  if (metric === 'lcmc') return result(adjusted);
+  return { trustworthiness: score(trust), continuity: score(cont), knnRecall: result(recall), lcmc: result(adjusted) };
+}
+
+/** Centered average ranks. The group [lo, hi) has centered rank (lo+hi-n)/2. */
+function midranks(values) {
+  const n = values.length, order = new Uint32Array(n), ranks = new Float64Array(n);
+  for (let i = 0; i < n; i++) order[i] = i;
+  order.sort((i, j) => values[i] - values[j]);
+  if (n < 2 || values[order[0]] === values[order[n - 1]]) {
+    throw new RangeError('Spearman correlation requires at least two distinct distances per space');
+  }
+  for (let lo = 0; lo < n;) {
+    let hi = lo + 1;
+    while (hi < n && values[order[hi]] === values[order[lo]]) hi++;
+    const rank = (lo + hi - n) / 2;
+    for (let i = lo; i < hi; i++) ranks[order[i]] = rank;
+    lo = hi;
+  }
+  return ranks;
+}
+
+function correlation(a, b) {
+  let aa = 0, bb = 0, ab = 0;
+  for (let i = 0; i < a.length; i++) {
+    aa += a[i] * a[i];
+    bb += b[i] * b[i];
+    ab += a[i] * b[i];
+  }
+  return Math.max(-1, Math.min(1, ab / Math.sqrt(aa * bb)));
+}
+
+// Strict upper triangle in row order. Squared distances have the same ranks.
+function pairRanks(a, pairs = null) {
+  if (!pairs && a.ranks) return a.ranks;
+  const { n, M } = a, values = new Float64Array(n * (n - 1) / 2);
+  let offset = 0;
+  for (let i = 0; i < n - 1; i++) {
+    if (a.data) values.set(a.data.subarray(i * n + i + 1, (i + 1) * n), offset);
+    else rowSqdist(M.data, i * M.cols, M.data.subarray((i + 1) * M.cols), n - i - 1, M.cols, values, offset);
+    offset += n - i - 1;
+  }
+  // Unreachable pairs change the population, so rank the subset from scratch.
+  if (pairs) return midranks(Float64Array.from(pairs, i => values[i]));
+  const ranks = midranks(values);
+  if (a.data) a.ranks = ranks;
+  return ranks;
+}
+
+/**
+ * Spearman correlation of Euclidean distances of all unordered pairs in X
+ * and Y. Ties get average ranks. Constant distances have no correlation.
+ * @param {Points} X @param {Points} Y
+ * @returns {number}
+ */
+export function distanceSpearman(X, Y) {
+  const [a, b] = pair(X, Y);
+  return correlation(pairRanks(a), pairRanks(b));
+}
+
+/**
+ * Spearman correlation of distances between class means. Supply original
+ * points and one label per row, with at least three classes.
+ * @param {import('./core.js').MatrixLike} X
+ * @param {import('./core.js').MatrixLike} Y
+ * @param {Labels} labels
+ * @returns {number}
+ */
+export function centroidSpearman(X, Y, labels) {
+  const a = matrix(X), b = matrix(Y, 'Y');
+  if (a.rows !== b.rows) throw new RangeError('X and Y must have the same number of rows');
+  if (!isList(labels)) throw new TypeError('labels must be arrays');
+  if (labels.length !== a.rows) throw new RangeError('labels must have one label per row');
+  checkLabels(labels);
+  const { codes, counts } = encode(labels);
+  if (counts.length < 3) throw new RangeError('centroidSpearman requires at least three classes');
+  function means({ data, rows, cols }) {
+    const sums = new Float64Array(counts.length * cols);
+    for (let i = 0; i < rows; i++) {
+      const offset = codes[i] * cols;
+      for (let j = 0; j < cols; j++) sums[offset + j] += data[i * cols + j];
+    }
+    for (let c = 0; c < counts.length; c++) {
+      for (let j = 0; j < cols; j++) sums[c * cols + j] /= counts[c];
+    }
+    return { data: sums, rows: counts.length, cols };
+  }
+  return distanceSpearman(means(a), means(b));
+}
+
+// Undirected union, with Euclidean edge lengths (including zero for duplicates).
+function graph(a, k) {
+  const edges = Array.from({ length: a.n }, () => new Map());
+  const near = neighborRows(a, k), buffer = new Float64Array(a.n);
+  for (let i = 0; i < a.n; i++) {
+    const d = row(a, i, buffer);
+    for (const j of near(i, d)) {
+      const w = Math.sqrt(d[j]);
+      edges[i].set(j, w);
+      edges[j].set(i, w);
+    }
+  }
+  // Pack each row for the many shortest-path scans.
+  return edges.map(e => ({ index: Int32Array.from(e.keys()), length: Float64Array.from(e.values()) }));
+}
+
+// Dijkstra with an indexed binary heap. One entry per vertex and the same
+// scratch space for every source. Only the upper triangle is retained.
+function shortestPaths(edges) {
+  const n = edges.length, paths = new Float64Array(n * (n - 1) / 2);
+  const d = new Float64Array(n), heap = new Int32Array(n), position = new Int32Array(n);
+  let offset = 0;
+  for (let source = 0; source < n - 1; source++) {
+    d.fill(Infinity);
+    position.fill(-1);
+    d[source] = 0;
+    heap[0] = source;
+    let size = 1;
+    while (size) {
+      const i = heap[0], tail = heap[--size];
+      if (size) {
+        let p = 0;
+        while (2 * p + 1 < size) {
+          let c = 2 * p + 1;
+          if (c + 1 < size && d[heap[c + 1]] < d[heap[c]]) c++;
+          if (d[tail] <= d[heap[c]]) break;
+          position[heap[c]] = p;
+          heap[p] = heap[c];
+          p = c;
+        }
+        heap[p] = tail;
+        position[tail] = p;
+      }
+      const { index, length } = edges[i];
+      for (let e = 0; e < index.length; e++) {
+        const j = index[e], distance = d[i] + length[e];
+        if (distance >= d[j]) continue;
+        d[j] = distance;
+        let p = position[j] < 0 ? size++ : position[j];
+        while (p) {
+          const parent = (p - 1) >> 1;
+          if (d[heap[parent]] <= distance) break;
+          position[heap[parent]] = p;
+          heap[p] = heap[parent];
+          p = parent;
+        }
+        heap[p] = j;
+        position[j] = p;
+      }
+    }
+    paths.set(d.subarray(source + 1), offset);
+    offset += n - source - 1;
+  }
+  return paths;
+}
+
+function geodesicRanks(a, k) {
+  if (a.geodesic?.k === k) return a.geodesic;
+  const paths = shortestPaths(graph(a, k));
+  let count = 0;
+  for (let i = 0; i < paths.length; i++) if (Number.isFinite(paths[i])) count++;
+  const pairs = count === paths.length ? null : new Uint32Array(count);
+  if (pairs) {
+    let p = 0;
+    for (let i = 0; i < paths.length; i++) {
+      if (Number.isFinite(paths[i])) {
+        pairs[p] = i;
+        paths[p++] = paths[i];
+      }
+    }
+  }
+  const result = { k, pairs, ranks: midranks(paths.subarray(0, count)) };
+  if (a.data) a.geodesic = result;
+  return result;
+}
+
+/**
+ * DEMaP (Moon et al., 2019). Spearman correlation between shortest-path
+ * distances on the undirected Euclidean k-NN graph of X and Euclidean
+ * distances in Y for reachable pairs. Supply one k, 1 <= k < N.
+ * @param {Points} X @param {Points} Y @param {number} [k]
+ * @returns {number}
+ */
+export function demap(X, Y, k = 10) {
+  const [a, b] = pair(X, Y);
+  const { pairs, ranks } = geodesicRanks(a, checkInt(k, 'k', 1, a.n - 1));
+  return correlation(ranks, pairRanks(b, pairs));
 }
 
 const LABEL_TYPES = new Set(['number', 'string', 'boolean', 'bigint']);
+
+function checkLabels(labels) {
+  // Every label, holes of a sparse array too, is checked before anything is
+  // allocated for n of them. A label is a value, as in Python's 1-D labels:
+  // an array or object would be compared by identity, each a cluster of its own.
+  // One kind per labeling, as Python's arrays hold: Python would read [0, '0']
+  // as two equal strings and [true, 1] as two equal integers.
+  for (let i = 0; i < labels.length; i++) {
+    if (!LABEL_TYPES.has(typeof labels[i])) throw new TypeError('labels must hold numbers, strings or booleans');
+    if (typeof labels[i] !== typeof labels[0]) throw new TypeError('labels must be values of one kind: numbers, strings or booleans');
+  }
+}
+
+function encode(labels) {
+  const n = labels.length;
+  const ids = new Map(), codes = new Int32Array(n), counts = [];
+  for (let i = 0; i < n; i++) {
+    let id = ids.get(labels[i]);
+    if (id === undefined) ids.set(labels[i], (id = counts.length)), counts.push(0);
+    codes[i] = id;
+    counts[id]++;
+  }
+  return { codes, counts };
+}
 
 function contingency(labelsTrue, labelsPred) {
   // Arrays only: the length of anything else would size the encoding unchecked.
   if (!isList(labelsTrue) || !isList(labelsPred)) throw new TypeError('labels must be arrays');
   const n = labelsTrue.length;
   if (n !== labelsPred.length) throw new RangeError('labels must have equal length');
-  // Every label, holes of a sparse array too, is checked before anything is
-  // allocated for n of them. A label is a value, as in Python's 1-D labels:
-  // an array or object would be compared by identity, each a cluster of its own.
-  // One kind per labeling, as Python's arrays hold: Python would read [0, '0']
-  // as two equal strings and [true, 1] as two equal integers.
-  for (const labels of [labelsTrue, labelsPred]) {
-    for (let i = 0; i < n; i++) {
-      if (!LABEL_TYPES.has(typeof labels[i])) throw new TypeError('labels must hold numbers, strings or booleans');
-      if (typeof labels[i] !== typeof labels[0]) throw new TypeError('labels must be values of one kind: numbers, strings or booleans');
-    }
-  }
-  const encode = labels => {
-    const ids = new Map(), codes = new Int32Array(n), counts = [];
-    for (let i = 0; i < n; i++) {
-      let id = ids.get(labels[i]);
-      if (id === undefined) ids.set(labels[i], (id = counts.length)), counts.push(0);
-      codes[i] = id;
-      counts[id]++;
-    }
-    return { codes, counts };
-  };
+  checkLabels(labelsTrue);
+  checkLabels(labelsPred);
   const u = encode(labelsTrue), v = encode(labelsPred), kb = v.counts.length, cells = new Map();
   for (let i = 0; i < n; i++) {
     const key = u.codes[i] * kb + v.codes[i];

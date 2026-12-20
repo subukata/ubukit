@@ -11,16 +11,25 @@ They hold dense (N, N) arrays, so run them at sizes up to m.
 from __future__ import annotations
 
 import numpy as np
+from scipy.sparse.csgraph import shortest_path
+from scipy.spatial.distance import pdist, squareform
 from scipy.special import gammaln
+from scipy.stats import spearmanr
 
 __all__ = [
     "ami",
     "ari",
     "batch_som",
+    "centroid_spearman",
     "continuity",
+    "demap",
+    "distance_spearman",
     "efcm",
     "fcm",
     "kmeans",
+    "knn_recall",
+    "lcmc",
+    "neighborhood_scores",
     "rcm",
     "rmcm",
     "rscm",
@@ -280,3 +289,49 @@ def trustworthiness(X, Y, k=5, *, engine=None):
 
 def continuity(X, Y, k=5, *, engine=None):
     return trustworthiness(Y, X, k)
+
+
+def _neighbors(X, k):
+    d = squareform(pdist(X))
+    np.fill_diagonal(d, np.inf)
+    return np.argsort(d, axis=1, kind="stable")[:, :k]
+
+
+def knn_recall(X, Y, k=5):
+    nx, ny = _neighbors(X, k), _neighbors(Y, k)
+    return sum(len(set(a) & set(b)) for a, b in zip(nx, ny, strict=True)) / (len(X) * k)
+
+
+def lcmc(X, Y, k=5):
+    return knn_recall(X, Y, k) - k / (len(X) - 1)
+
+
+def neighborhood_scores(X, Y, k=5):
+    return dict(
+        trustworthiness=trustworthiness(X, Y, k),
+        continuity=continuity(X, Y, k),
+        knn_recall=knn_recall(X, Y, k),
+        lcmc=lcmc(X, Y, k),
+    )
+
+
+def distance_spearman(X, Y):
+    return spearmanr(pdist(X), pdist(Y)).statistic
+
+
+def centroid_spearman(X, Y, labels):
+    def means(Z):
+        return np.array([Z[labels == c].mean(axis=0) for c in np.unique(labels)])
+
+    return distance_spearman(means(X), means(Y))
+
+
+def demap(X, Y, k=10):
+    graph = np.full((len(X), len(X)), np.inf)
+    for i, neighbors in enumerate(_neighbors(X, k)):
+        graph[i, neighbors] = np.linalg.norm(X[i] - X[neighbors], axis=1)
+    graph = np.minimum(graph, graph.T)
+    paths = shortest_path(np.ma.masked_invalid(graph), directed=False)
+    distances = paths[np.triu_indices(len(X), 1)]
+    ok = np.isfinite(distances)
+    return spearmanr(distances[ok], pdist(Y)[ok]).statistic

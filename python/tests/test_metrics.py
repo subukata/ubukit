@@ -1,5 +1,7 @@
 import numpy as np
 import pytest
+from scipy.spatial.distance import pdist, squareform
+from scipy.stats import spearmanr
 from sklearn import metrics as skm
 from sklearn.manifold import trustworthiness as sk_trustworthiness
 
@@ -156,3 +158,146 @@ def test_a_labeling_holds_values_of_one_kind(metric, mixed):
 def test_labels_of_one_kind_are_taken_as_before():
     assert ub.ari([1, 1.0, 2], ["a", "a", "b"]) == 1.0
     assert ub.ari(np.array([True, True, False]), [np.int64(3), 3, 4]) == 1.0
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+def test_neighborhood_scores_with_ties_and_repeated_counts(prepared):
+    X, Y = ties()
+    A, B = (ub.Neighborhood(X), ub.Neighborhood(Y)) if prepared else (X, Y)
+    ks = [9, 1, 4, 1]
+    scores = ub.neighborhood_scores(A, B, ks)
+    assert set(scores) == {"trustworthiness", "continuity", "knn_recall", "lcmc"}
+    for key, values in scores.items():
+        np.testing.assert_array_equal(values, [getattr(ub, key)(X, Y, k) for k in ks])
+    for i, k in enumerate(ks):
+        # Full rankings by a direct sort with an explicit tie breaker.
+        def neighbors(Z, row, k=k):
+            order = sorted(
+                (j for j in range(len(Z)) if j != row),
+                key=lambda j: (sum((Z[row] - Z[j]) ** 2), j),
+            )
+            return set(order[:k])
+
+        hits = sum(len(neighbors(X, j) & neighbors(Y, j)) for j in range(len(X)))
+        expected = hits / (len(X) * k)
+        assert scores["knn_recall"][i] == expected
+        assert scores["lcmc"][i] == expected - k / (len(X) - 1)
+        assert scores["trustworthiness"][i] == reference_trustworthiness(X, Y, k)
+        assert scores["continuity"][i] == reference_trustworthiness(Y, X, k)
+    assert ub.knn_recall(A, B, len(X) - 1) == 1
+    assert ub.lcmc(A, B, len(X) - 1) == 0
+    assert ub.neighborhood_scores(A, B) == ub.neighborhood_scores(X, Y, 5)
+
+
+def test_distance_and_centroid_spearman_match_scipy():
+    X, Y = ties()
+    p = np.random.default_rng(4).permutation(len(X))
+    labels = np.array(list("abcde"))[p % 5]
+    expected = spearmanr(pdist(X), pdist(Y)).statistic
+    for a, b in ((X, Y), (ub.Neighborhood(X), Y), (X, ub.Neighborhood(Y)), (X[p], Y[p])):
+        assert ub.distance_spearman(a, b) == pytest.approx(expected, abs=1e-12)
+    cx, cy = (np.array([Z[labels == c].mean(axis=0) for c in "abcde"]) for Z in (X, Y))
+    assert ub.centroid_spearman(X, Y, labels) == pytest.approx(
+        spearmanr(pdist(cx), pdist(cy)).statistic, abs=1e-12
+    )
+
+
+def reference_demap(X, Y, k):
+    # Floyd-Warshall on a dense graph, keeping even the zero edges.
+    d = squareform(pdist(X))
+    np.fill_diagonal(d, np.inf)
+    graph = np.full_like(d, np.inf)
+    for i, row in enumerate(d):
+        for j in np.argsort(row, kind="stable")[:k]:
+            graph[i, j] = graph[j, i] = row[j]
+    np.fill_diagonal(graph, 0)
+    for i in range(len(X)):
+        graph = np.minimum(graph, graph[:, i, None] + graph[None, i, :])
+    paths = graph[np.triu_indices(len(X), 1)]
+    ok = np.isfinite(paths)
+    return spearmanr(paths[ok], pdist(Y)[ok]).statistic
+
+
+@pytest.mark.parametrize("k", [1, 2, 4, 7])
+def test_demap_uses_euclidean_edges_and_reachable_pairs(k):
+    X = np.array([[0, 0], [0, 0], [1, 0], [2, 1], [3, 1], [20, 20], [21, 20], [24, 21]])
+    Y = np.array([[0], [1], [5], [7], [10], [2], [5], [6]])
+    expected = reference_demap(X, Y, k)
+    for a, b in ((X, Y), (ub.Neighborhood(X), Y), (X, ub.Neighborhood(Y))):
+        assert ub.demap(a, b, k) == pytest.approx(expected, abs=1e-12)
+
+
+def test_prepared_spaces_only_compute_each_piece_when_needed(monkeypatch):
+    from ubukit import _metrics as metrics
+
+    X, Y = ties()
+    a, b = ub.Neighborhood(X), ub.Neighborhood(Y)
+    old_x, old_y = X.copy(), Y.copy()
+    X.fill(0)
+    Y.fill(0)
+    assert a._neighbors is None and a._ranks is None and a._geodesic is None
+    expected = ub.neighborhood_scores(old_x, old_y, 4)
+    expected_rho = ub.distance_spearman(old_x, old_y)
+    expected_geo = ub.demap(old_x, old_y, 10)
+    other_geo = ub.demap(old_x, old_y, 3)
+    ub.neighborhood_scores(a, b, [10, 3])
+    assert a._ranks is None and a._geodesic is None
+    assert ub.distance_spearman(a, b) == expected_rho
+    assert ub.demap(a, b) == expected_geo
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("recomputed a prepared quantity")
+
+    with monkeypatch.context() as patch:
+        for fn in ("_nearest", "cdist", "pdist", "_midranks", "dijkstra"):
+            patch.setattr(metrics, fn, unexpected)
+        assert ub.neighborhood_scores(a, b, 4) == expected
+        assert ub.lcmc(a, b, 4) == expected["lcmc"]
+        assert ub.distance_spearman(a, b) == expected_rho
+        assert ub.demap(a, b) == expected_geo
+    assert ub.demap(a, b, 3) == other_geo
+    assert a._geodesic[0] == 3
+    assert ub.demap(a, b, 10) == expected_geo
+
+
+def test_one_pass_for_a_group_of_local_scores(monkeypatch):
+    from ubukit import _metrics as metrics
+
+    X, Y = ties()
+    rows = []
+    original = metrics.cdist
+
+    def tracked(block, points, metric):
+        rows.append(len(block))
+        return original(block, points, metric)
+
+    monkeypatch.setattr(metrics, "cdist", tracked)
+    ub.neighborhood_scores(X, Y, [7, 2, 7, 3])
+    assert sum(rows) == 2 * len(X)
+
+
+def test_embedding_score_input_errors():
+    X, Y = ties()
+    for metric in (ub.knn_recall, ub.lcmc, ub.neighborhood_scores, ub.demap):
+        for k in (0, 1.5, True, len(X), []):
+            with pytest.raises(ValueError):
+                metric(X, Y, k)
+        with pytest.raises(ValueError, match="same number"):
+            metric(X, Y[:-1], 2)
+    with pytest.raises(ValueError, match="n / 2"):
+        ub.neighborhood_scores(X, Y, len(X) // 2)
+    with pytest.raises(ValueError, match="integer"):
+        ub.demap(X, Y, [2])
+    with pytest.raises(ValueError, match="same number"):
+        ub.distance_spearman(X, Y[:-1])
+    with pytest.raises(ValueError, match="one label"):
+        ub.centroid_spearman(X, Y, [1, 2])
+    with pytest.raises(ValueError, match="three classes"):
+        ub.centroid_spearman(X, Y, np.arange(len(X)) % 2)
+    with pytest.raises(TypeError, match="one kind"):
+        ub.centroid_spearman(X, Y, [0, "a"] * (len(X) // 2))
+    for metric in (ub.distance_spearman, ub.demap):
+        with pytest.raises(ValueError, match="distinct"):
+            metric(X, np.zeros_like(Y))
+    with pytest.raises(ValueError, match="distinct"):
+        ub.demap([[0], [1], [10], [11]], [[0], [2], [3], [6]], 1)

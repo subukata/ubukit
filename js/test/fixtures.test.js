@@ -48,7 +48,11 @@ for (const c of cases) {
     } else {
       // A number, or one per k when k is a list.
       const value = fn(...c.args.map(resolve), options);
-      close(typeof value === 'number' ? [value] : value, [c.expect].flat(), c.method, 1e-10);
+      if (c.method === 'neighborhood_scores') {
+        for (const [key, expected] of Object.entries(c.expect)) close(value[camel(key)], expected, key, 1e-10);
+      } else {
+        close(typeof value === 'number' ? [value] : value, [c.expect].flat(), c.method, 1e-10);
+      }
     }
   });
 }

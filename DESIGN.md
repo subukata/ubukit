@@ -13,8 +13,8 @@ JavaScript:
 - partitional clustering on the shared engine (k-means, fuzzy and rough
   c-means and their variants);
 - self-organizing maps;
-- evaluation of clusterings and embeddings (ARI, AMI, trustworthiness,
-  continuity);
+- evaluation of clusterings and embeddings (ARI, AMI, neighborhood
+  preservation and distance rank correlations);
 - hyperparameter search for them (TPE).
 
 It carries only methods that have been published, each cited in
@@ -224,6 +224,13 @@ How the principles are realized today. This section changes with the code.
   kernel whose step also runs large BLAS products (the fuzzy methods,
   SOM-OLP) runs in one thread: after a parallel loop, Numba's OpenMP
   threads keep spinning and slow the next product (#141).
+- **Embedding metrics:** `_metrics.py` and `metrics.js` score local
+  neighborhoods in blocks or rows. One pass over both spaces gives the
+  two rank penalties and the overlap at every requested k. Global scores
+  rank the upper triangle of pairwise distances, using sparse shortest
+  paths on the reference side of DEMaP. A caller's `Neighborhood` owns
+  the distance snapshot and the neighbor lists and ranks derived from
+  it on demand. It never holds another space or a score.
 - **Cross-language reference:** `fixtures/generate.py` writes Python's public
   names and results to `fixtures/fixtures.json` (one case per line); the
   JavaScript tests check the names and reproduce the results.

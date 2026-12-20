@@ -5,6 +5,30 @@ reason and what was rejected; the pull requests it names hold the
 measurements and the review history. Add an entry when a pull request makes
 or changes a design decision.
 
+## 2026-12-20 Shared neighborhood and distance-rank scores
+
+*Unreleased; planned for 0.5.0.*
+
+For four local scores, `neighborhood_scores` shares a pass over the
+distances and derives neighbor overlap from the same ranks as the
+penalties. This revisits #94. With two more scores, separate calls now
+repeat both neighbor searches and overlap counts. Computing all four
+unconditionally would charge a caller who needs only recall for two
+rank penalties.
+
+For repeated calls a `Neighborhood` owns derived arrays on demand. Keeping
+the largest neighbor list covers every smaller k. Retaining the last
+geodesic ranking lets a search compare many maps against one graph
+without retaining a quadratic array for every k. A global cache could
+keep old data alive and reuse stale results after a mutation. Raw inputs
+therefore retain nothing.
+
+Equal distances get average ranks for correlation, since a discrete
+map has many ties and their order in storage carries no information.
+Local scores still need exactly k neighbors and keep the existing
+index rule. DEMaP uses all reachable pairs so callers can choose their
+own sample explicitly and results need no seed.
+
 ## 2026-12-19 STVQ assignments and map coordinates
 
 *Unreleased; planned for 0.5.0.*

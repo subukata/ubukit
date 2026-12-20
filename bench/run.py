@@ -182,7 +182,7 @@ def _quality(case, output, data) -> dict:
             centers = np.asarray(output["centers"])
             measures["QE"] = float(cdist(data["X"], centers, "sqeuclidean").min(axis=1).mean())
         else:
-            measures["value"] = output["value"]
+            measures[kind] = output[kind]
     return measures
 
 

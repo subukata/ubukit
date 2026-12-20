@@ -15,7 +15,19 @@ the prototypes fixed.
 from . import apply, steps
 from ._core import Progress, Result
 from ._core import stepwise as _stepwise
-from ._metrics import Neighborhood, ami, ari, continuity, trustworthiness
+from ._metrics import (
+    Neighborhood,
+    ami,
+    ari,
+    centroid_spearman,
+    continuity,
+    demap,
+    distance_spearman,
+    knn_recall,
+    lcmc,
+    neighborhood_scores,
+    trustworthiness,
+)
 from ._tpe import TPE, TPEResult, choice, integer, loguniform, minimize, uniform
 
 # The fitting functions: each runs its generator in ``steps`` to the end.
@@ -42,14 +54,20 @@ __all__ = [
     "apply",
     "ari",
     "batch_som",
+    "centroid_spearman",
     "choice",
     "continuity",
+    "demap",
+    "distance_spearman",
     "efcm",
     "fcm",
     "integer",
     "kmeans",
+    "knn_recall",
+    "lcmc",
     "loguniform",
     "minimize",
+    "neighborhood_scores",
     "rcm",
     "rmcm",
     "rscm",

@@ -103,6 +103,14 @@ METRICS = [
     # Several k at once: one value per k, in their order.
     ("trustworthiness", ["high", "low", [8, 3, 5]], {}),
     ("continuity", ["high", "low", [8, 3, 5]], {}),
+    ("knn_recall", ["high", "low", [8, 3, 5, 8]], {}),
+    ("lcmc", ["high", "low", 8], {}),
+    ("neighborhood_scores", ["high", "low", [8, 3, 8]], {}),
+    ("distance_spearman", ["high", "low"], {}),
+    ("centroid_spearman", ["high", "low", list(range(5)) * 8], {}),
+    ("demap", ["high", "low", 5], {}),
+    # Disconnected components and an explicit zero edge between coincident points.
+    ("demap", [[[0], [0], [1], [10], [13]], [[1], [2], [4], [6], [8]], 1], {}),
 ]
 
 

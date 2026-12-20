@@ -80,5 +80,8 @@ export const somOlp = runs(maps.somOlp);
 export const stvq = runs(maps.stvq);
 
 export { matrix, run, runAsync, toRows } from './core.js';
-export { ami, ari, continuity, Neighborhood, trustworthiness } from './metrics.js';
+export {
+  ami, ari, centroidSpearman, continuity, demap, distanceSpearman, knnRecall,
+  lcmc, Neighborhood, neighborhoodScores, trustworthiness,
+} from './metrics.js';
 export { choice, integer, loguniform, minimize, TPE, uniform } from './tpe.js';
