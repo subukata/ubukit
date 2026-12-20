@@ -6,7 +6,7 @@ released packages yet, and the equations of a release are at its tag
 
 Every method repeats one step on data $X = \{x_i\}_{i=1}^N \subset \mathbb{R}^D$
 and prototypes $V = \{v_c\}_{c=1}^K$ under the same stopping rule. All
-clustering methods and two of the maps use the standard alternating step
+clustering methods and three of the maps use the standard alternating step
 (the online SOM's step is one epoch; `kmeans` computes the same step with
 Hamerly's bounds, which skip only distances that cannot change a label):
 
@@ -15,7 +15,7 @@ d_{ic}^2 = \lVert x_i - v_c \rVert^2
 \;\longrightarrow\;
 U = \mathrm{assign}(D)
 \;\longrightarrow\;
-v_c = \frac{\sum_i w(u_{ic})\, x_i}{\sum_i w(u_{ic})}
+v_c = \frac{\sum_i w(U)_{ic}\, x_i}{\sum_i w(U)_{ic}}
 $$
 
 Inputs must be numbers (not booleans, strings or missing values), finite,
@@ -33,8 +33,8 @@ or `"schedule"`, and `None` in a per-iteration result where none holds yet.
 Stopping says nothing about the quality of the partition (see "Degenerate
 solutions").
 
-A Result is the state of its last iteration. For the clustering methods and
-`som_olp`, `labels` and `membership` (and `som_olp`'s `embedding`) come from
+A Result is the state of its last iteration. For the clustering methods,
+`stvq` and `som_olp`, `labels` and `membership` (and the maps' `embedding`) come from
 the assignment with the previous prototypes, and `centers` from the update
 that follows: they are the weighted means of the returned memberships,
 except for a prototype without mass. `history` holds the objective at each
@@ -77,7 +77,7 @@ point only when its cell holds that point alone. A cell is empty only when
 seeds coincide, which needs fewer distinct points than $K$; such seeds stay
 where they are, and coincident prototypes stay together.
 
-| Method | `assign(D)` | weight $w(u)$ |
+| Method | `assign(D)` | weight $w(U)_{ic}$ |
 |---|---|---|
 | `kmeans` | $u_{ic} = 1$ for $c = \arg\min_j d_{ij}$ (lowest index on ties) | $u$ |
 | `fcm` | $u_{ic} \propto d_{ic}^{-2/(m-1)}$ | $u^m$ |
@@ -86,6 +86,7 @@ where they are, and coincident prototypes stay together.
 | `rmcm` | $R = P H$ | $u$ |
 | `rscm` | $u_{ic} \propto \mathbf{1}[R_{ic} > 0]$ within each row | $u$ |
 | `batch_som` | $u_{ij} = h_t(\mathrm{bmu}_i, j)$ | $u$ |
+| `stvq` | $p_{ij} \propto \exp(-\sum_k h_{jk} d_{ik}^2/\lambda)$ | $(P H)_{ij}$ |
 | `som_olp` | $p_{ij} \propto \exp\!\big(-(d_{ij}^2 + \gamma \lVert v_i - r_j \rVert^2)/\lambda\big)$ | $p$ |
 
 ## Fuzzy c-means (`fcm`)
@@ -119,7 +120,7 @@ memberships as the sum of the soft minima
 $d_{i,\min}^2 - \tau \log \sum_c \exp(-(d_{ic}^2 - d_{i,\min}^2)/\tau)$,
 from the row minima and sums that the softmax computes; this equals the
 objective at the memberships of the same distances (and likewise for
-`som_olp` with its costs and $\lambda$). A $\tau$ (or $\lambda$) so large
+`stvq` and `som_olp` with their costs and $\lambda$). A $\tau$ (or $\lambda$) so large
 that this sum, about $-N \tau \log K$, overflows float64 raises an error.
 
 ## Degenerate solutions (`fcm`, `efcm`)
@@ -209,7 +210,7 @@ As in `rmcm`, the run ends when the centers stop moving or at `max_iter`.
 
 Units $j$ sit at grid coordinates $r_j$ (unit $j$ = `row * cols + col` at
 `(row, col)`), or at the coordinates given as a (K, Q) array (`som`,
-`som_olp`); a map's Result holds them, as used and not normalized, in
+`stvq`, `som_olp`). A map's Result holds them at their original scale in
 `unit_coordinates`, and `centers[j]` is the prototype of unit $j$. `som` and
 `batch_som` embed each point at its best-matching unit's coordinates. Unless
 `init` is given, prototypes start along the leading principal axes, one for
@@ -223,7 +224,7 @@ stays well defined when components tie in magnitude, as for standardized
 2-D data. Python takes the axes from the smaller of $X^\top X$ and $X X^\top$;
 JavaScript uses Rayleigh–Ritz on a Krylov basis of at most 64 vectors, which
 is exact for $D \le 64$ and never forms the $D \times D$ covariance.
-The neighborhood is $h_t(b, j) = \exp(-\lVert r_b - r_j \rVert^2 / 2\sigma_t^2)$
+For `som` and `batch_som` the neighborhood is $h_t(b, j) = \exp(-\lVert r_b - r_j \rVert^2 / 2\sigma_t^2)$
 with $\sigma_t$ decaying geometrically from `sigma` (half the grid extent) to
 `sigma_end`. It is evaluated as $\exp(-\lVert (r_b - r_j)/\sigma_t \rVert^2 / 2)$,
 the grid differences divided by $\sigma_t$ before squaring, never by
@@ -249,17 +250,60 @@ underflows when the ends are far apart.
   data, so their rounding follows that extent, not the units' distance from
   the origin: coincident units cost nothing wherever they are.
 
+### Soft topographic vector quantization (`stvq`)
+
+*Unreleased; planned for 0.5.0.*
+
+STVQ assigns probabilities to discrete units
+([Graepel, Burger & Obermayer, 1997](https://doi.org/10.1103/PhysRevE.56.3876)).
+UbuKit uses the [normalized Gaussian formulation, equations 5–9](https://arxiv.org/pdf/2604.13622#page=2)
+at fixed positive width $\sigma$ (`sigma`, in coordinate units) and
+temperature $\lambda$ (`lam`, in squared data units). With $R$ the matrix
+of unit coordinates and $W$ the prototypes, each row of $H$ sums to one.
+
+$$
+h_{jk} \propto \exp\!\left(-\frac{\lVert r_j-r_k\rVert^2}{2\sigma^2}\right),
+\qquad c_{ij} = \sum_k h_{jk}\lVert x_i-w_k\rVert^2.
+$$
+
+Each iteration assigns probabilities $P$ by normalizing each row, then
+updates the prototypes using weights $P H$.
+
+$$
+p_{ij} \propto \exp(-c_{ij}/\lambda), \qquad
+w_k \leftarrow \frac{\sum_i (P H)_{ik} x_i}{\sum_i (P H)_{ik}}.
+$$
+
+`history` records $\sum_{ij} p_{ij} c_{ij} + \lambda \sum_{ij} p_{ij}\log p_{ij}$
+at assignment, before the update. `membership` holds $P$. UbuKit chooses the
+most probable unit as the label (lowest index on ties) and returns that
+unit's coordinates in `embedding`. With `continuous=True` (`continuous: true`
+in JavaScript), `embedding` is $P R$. Only the returned coordinates change.
+
+For $\mu_j = \sum_k h_{jk} w_k$, the cost equals
+$\lVert x_i-\mu_j\rVert^2 + \sum_k h_{jk}\lVert w_k\rVert^2 - \lVert\mu_j\rVert^2$.
+The moments use a shifted origin within the prototype bounds so a
+constant feature contributes exactly zero variance, even at low temperature.
+Smoothing these moments and computing the update numerator as
+$H^\top(P^\top X)$ avoids smoothing an entire matrix of distances or
+probabilities, which would cost $O(N K^2)$. The transpose matters because
+row normalization can make $H$ asymmetric. A rectangular grid uses two
+one-dimensional kernels as in `batch_som`. Explicit coordinates use a
+dense $K \times K$ kernel.
+
 ## Applying trained prototypes
 
 `apply` runs a method's assignment on new data with the prototypes fixed,
 kept exactly as given (they are never shifted to the data's centering and
 back). The parameters that define the
-assignment (`m`, `tau`, `alpha`, `beta`, `p`, `delta`, `lam`, `gamma`) have
+assignment (`m`, `tau`, `alpha`, `beta`, `p`, `delta`, `sigma`, `lam`, `gamma`) have
 no defaults, since only the trained ones are right; those that control its
 computation (`max_iter` and `tol` for `som_olp`, `max_edges` for `rmcm`
 and `rscm`) keep theirs. k-means takes the nearest prototype, `fcm`, `efcm`
 and `rcm` their memberships of the distances, `som` and `batch_som` the
-best-matching unit. One assignment ends the run (`stop_reason` `"schedule"`).
+best-matching unit. `stvq` computes $P$ once with the trained `sigma` and
+`lam` and takes the same `continuous` option as in fitting.
+One assignment ends the run (`stop_reason` `"schedule"`).
 The result's `history` holds the objective and is empty for `rcm`, `rmcm`,
 `rscm`, `som` and `batch_som`. Both `rmcm` and `rscm` build the neighborhood
 graph of the data given, so a point's memberships depend on the points

@@ -48,7 +48,7 @@ MAX_INT = 2**53 - 1  # JavaScript's Number.MAX_SAFE_INTEGER
 class Result:
     """A fitted clustering or map.
 
-    For clusterings and SOM-OLP, ``labels`` and ``membership`` come from the
+    For clusterings, STVQ and SOM-OLP, ``labels`` and ``membership`` come from the
     last assignment step, i.e. for the prototypes before the final update;
     they coincide at a fixed point. For ``som`` and ``batch_som``, ``labels``
     are the best-matching units of the final prototypes.
@@ -72,7 +72,8 @@ class Result:
             ``rcm``, ``rmcm``, ``rscm``, ``som`` and ``batch_som``, which have none.
         embedding: (N, Q) map coordinates for SOMs, otherwise ``None``:
             ``unit_coordinates[labels]`` for ``som`` and ``batch_som``,
-            ``membership @ unit_coordinates`` for ``som_olp``.
+            ``membership @ unit_coordinates`` for ``som_olp``. STVQ uses the former
+            by default and the latter with ``continuous=True``.
         unit_coordinates: (K, Q) coordinates of a map's units as the run used them,
             not normalized: (row, col) on a rectangular grid, unit j = row * cols + col,
             or the coordinates given; ``centers[j]`` is the prototype of unit j.

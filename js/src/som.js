@@ -1,12 +1,12 @@
 /**
- * Self-organizing maps: online SOM, batch SOM and SOM-OLP (generators).
+ * Self-organizing maps: online SOM, batch SOM, STVQ and SOM-OLP (generators).
  * Unit j = row * cols + col sits at (row, col); prototypes start on the
  * leading principal plane unless given.
  */
 import {
-  argmaxRows, asData, center, checkBoolean, checkInt, checkMaxIter, checkNumber, checkScale, copyMatrix, fitted, isList, iterate, labelSums, mapMatrix,
+  argmaxRows, asData, center, checkBoolean, checkInt, checkMaxIter, checkNumber, checkScale, copyMatrix, divide, fitted, isList, iterate, labelSums, mapMatrix,
   matrix, MAX_SQ_NORM, named, nearest, random, rejectUnknown, rowSqdist, schedule, shift, softmin, sqdist, startFixed, steady, tolerance,
-  weightedMean,
+  weightedMean, weightedSums,
 } from './core.js';
 
 /** @typedef {import('./core.js').MatrixLike} MatrixLike */
@@ -14,6 +14,7 @@ import {
 /** @typedef {import('./core.js').Progress} Progress */
 /** @typedef {number[] | MatrixLike} Grid [rows, cols] or a (K, Q) matrix of unit coordinates. */
 /** @typedef {{ init?: 'pca' | MatrixLike }} MapInit */
+/** @typedef {{ sigma: number, lam: number, continuous?: boolean }} StvqOptions */
 
 /**
  * Online (sequential) SOM: w_j += lr_t h_t(j, bmu) (x - w_j); sigma and lr
@@ -76,36 +77,153 @@ export function* batchSom(X, grid = [10, 10], options) {
   const [rows, cols] = shape(grid), R = gridCoordinates(grid);
   checkInt(epochs, 'epochs', 1);
   const [s0, s1] = sigmas(sigma, sigmaEnd, R);
-  const { data, W } = setup(X, R, init), d = data.X.cols, k = rows * cols;
-  const kernel = (size, sg) => Float64Array.from({ length: size * size }, (_, i) => {
-    const a = Math.floor(i / size) - (i % size);
-    return Math.exp(-0.5 * (a / sg) ** 2); // finite for any width, the identity in its limit
-  });
+  const { data, W } = setup(X, R, init), k = rows * cols;
   const step = (data, W, _, t) => {
     const labels = nearest(data.X, W);
     const sg = epochs > 1 ? geometric(s0, s1, t / (epochs - 1)) : s0;
-    const Kr = kernel(rows, sg), Kc = kernel(cols, sg);
+    const smooth = gridSmoothing(rows, cols, sg, false);
     const { sums, counts } = labelSums(data.X, labels, k);
-    // Smooth (sums | counts) along rows, then along columns.
-    const width = d + 1, a = new Float64Array(k * width), b = new Float64Array(k * width);
-    for (let j = 0; j < k; j++) { a.set(sums.subarray(j * d, (j + 1) * d), j * width); a[j * width + d] = counts[j]; }
-    for (let r = 0; r < rows; r++) for (let r2 = 0; r2 < rows; r2++) {
-      const h = Kr[r * rows + r2];
-      for (let c = 0; c < cols; c++) for (let f = 0; f < width; f++) b[(r * cols + c) * width + f] += h * a[(r2 * cols + c) * width + f];
-    }
-    a.fill(0);
-    for (let c = 0; c < cols; c++) for (let c2 = 0; c2 < cols; c2++) {
-      const h = Kc[c * cols + c2];
-      for (let r = 0; r < rows; r++) for (let f = 0; f < width; f++) a[(r * cols + c) * width + f] += h * b[(r * cols + c2) * width + f];
-    }
-    const out = W.data.slice();
-    for (let j = 0; j < k; j++) {
-      const den = a[j * width + d];
-      if (den > 0) for (let f = 0; f < d; f++) out[j * d + f] = a[j * width + f] / den;
-    }
-    return { V: { data: out, rows: k, cols: d }, state: labels, value: null };
+    return { V: smoothMeans(W, sums, counts, smooth), state: labels, value: null };
   };
   return yield* iterate(data, W, step, { stopping: schedule(epochs), view: mapView(R) });
+}
+
+/** Apply K to consecutive blocks, each with `size` rows of `width` values. */
+function smoothAxis(A, width, K, size, transpose) {
+  const B = new Float64Array(A.length);
+  for (let i = 0; i < size; i++) for (let j = 0; j < size; j++) {
+    const h = transpose ? K[j * size + i] : K[i * size + j];
+    for (let b = 0; b < A.length; b += size * width) {
+      const to = b + i * width, from = b + j * width;
+      for (let f = 0; f < width; f++) B[to + f] += h * A[from + f];
+    }
+  }
+  return B;
+}
+
+function normalizeRows(K, size) {
+  for (let i = 0; i < size; i++) {
+    let mass = 0;
+    for (let j = 0; j < size; j++) mass += K[i * size + j];
+    for (let j = 0; j < size; j++) K[i * size + j] /= mass;
+  }
+}
+
+/** A separable Gaussian on a rectangular grid, row-normalized for STVQ. */
+function gridSmoothing(rows, cols, sigma, normalized) {
+  const kernel = size => {
+    const K = Float64Array.from({ length: size * size }, (_, i) => {
+      const a = Math.floor(i / size) - (i % size);
+      return Math.exp(-0.5 * (a / sigma) ** 2);
+    });
+    if (normalized) normalizeRows(K, size);
+    return K;
+  };
+  const Kr = kernel(rows), Kc = kernel(cols);
+  return (A, width, transpose) => {
+    const B = smoothAxis(A, cols * width, Kr, rows, transpose);
+    return smoothAxis(B, width, Kc, cols, transpose);
+  };
+}
+
+/** Spread the weighted sums and masses with the transpose of the neighborhood. */
+function smoothMeans(W, sums, mass, smooth) {
+  return divide(smooth(sums, W.cols, true), smooth(mass, 1, true), W);
+}
+
+/**
+ * Soft topographic vector quantization. Each unit's cost averages squared distances over its
+ * normalized Gaussian neighborhood of width sigma. Both sigma and the temperature lam are fixed
+ * and positive. The embedding selects the most probable unit, or the mean coordinate with continuous.
+ * @param {MatrixLike} X @param {Grid | undefined} grid
+ * @param {MapInit & StvqOptions & { pcaScale?: number, maxIter?: number, tol?: number }} options
+ * @returns {Generator<Progress, Result, MatrixLike | undefined>}
+ */
+export function* stvq(X, grid = [10, 10], options) {
+  const { sigma, lam, init = 'pca', pcaScale = 2, maxIter = 100, tol = 1e-6, continuous = false, ...unknown } = named(options);
+  rejectUnknown(unknown);
+  const R = gridCoordinates(grid), view = softMap(R, continuous);
+  checkMaxIter(maxIter);
+  checkNumber(tol, 'tol', 0);
+  checkNumber(pcaScale, 'pcaScale', 0, true);
+  const { assign, smooth } = stvqRule(grid, R, sigma, lam);
+  const { data, W } = setup(X, R, init, pcaScale);
+  const step = (data, W) => {
+    const { U, value } = assign(data, W);
+    // (P H).T X = H.T (P.T X), and likewise for the mass of each unit.
+    const { sums, mass } = weightedSums(data.X, U);
+    return { V: smoothMeans(W, sums, mass, smooth), state: U, value };
+  };
+  return yield* iterate(data, W, step, { stopping: tolerance(tol, maxIter), view });
+}
+
+/**
+ * Assign X once on a fixed STVQ map with its training width and temperature. The continuous
+ * option selects the mean coordinate and affects only the embedding.
+ * @param {MatrixLike} X @param {MatrixLike} centers @param {Grid} grid @param {StvqOptions} options
+ * @returns {Generator<Progress, Result, MatrixLike | undefined>}
+ */
+export function* applyStvq(X, centers, grid, options) {
+  const { sigma, lam, continuous = false, ...unknown } = named(options);
+  rejectUnknown(unknown);
+  const R = gridCoordinates(grid), view = softMap(R, continuous);
+  const { assign } = stvqRule(grid, R, sigma, lam);
+  const { data, V, fixed } = startFixed(X, centers, R.rows);
+  const step = (data, W) => {
+    const { U, value } = assign(data, W);
+    return { V: W, state: U, value };
+  };
+  return yield* iterate(data, V, step, { stopping: schedule(1), view, fixed });
+}
+
+function stvqSmoothing(grid, R, sigma) {
+  if (Array.isArray(grid) && !isList(grid[0])) return gridSmoothing(grid[0], grid[1], sigma, true);
+  const { rows: k, cols: q, data: r } = R, H = new Float64Array(k * k);
+  for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) {
+    let dist = 0;
+    for (let c = 0; c < q; c++) dist += ((r[i * q + c] - r[j * q + c]) / sigma) ** 2;
+    H[i * k + j] = Math.exp(-0.5 * dist);
+  }
+  normalizeRows(H, k);
+  return (A, width, transpose) => smoothAxis(A, width, H, k, transpose);
+}
+
+function stvqRule(grid, R, sigma, lam) {
+  checkNumber(sigma, 'sigma', 0, true);
+  checkNumber(lam, 'lam', 0, true);
+  const smooth = stvqSmoothing(grid, R, sigma);
+  const assign = (data, W) => {
+    // Bias-variance decomposition of sum_k H[j,k] ||x - w_k||^2.
+    const { rows: k, cols: d } = W, norms = new Float64Array(k);
+    // Clamp the origin to the prototype bounds. Constant features
+    // then have exactly zero variance even at tiny temperatures.
+    const origin = new Float64Array(d), offsets = new Float64Array(k * d);
+    for (let f = 0; f < d; f++) {
+      let lo = W.data[f], hi = lo;
+      for (let j = 1; j < k; j++) {
+        lo = Math.min(lo, W.data[j * d + f]);
+        hi = Math.max(hi, W.data[j * d + f]);
+      }
+      origin[f] = Math.max(lo, Math.min(hi, 0));
+    }
+    for (let j = 0; j < k; j++) for (let f = 0; f < d; f++) {
+      offsets[j * d + f] = W.data[j * d + f] - origin[f];
+      norms[j] += offsets[j * d + f] ** 2;
+    }
+    const means = smooth(offsets, d, false), variance = smooth(norms, 1, false);
+    for (let j = 0; j < k; j++) {
+      let sq = 0;
+      for (let f = 0; f < d; f++) {
+        sq += means[j * d + f] ** 2;
+        means[j * d + f] += origin[f];
+      }
+      variance[j] = Math.max(0, variance[j] - sq);
+    }
+    const cost = sqdist(data.X, { data: means, rows: k, cols: d });
+    for (let i = 0; i < cost.rows; i++) for (let j = 0; j < k; j++) cost.data[i * k + j] += variance[j];
+    return softmin(cost, lam, 'lam');
+  };
+  return { assign, smooth };
 }
 
 /**
@@ -128,7 +246,7 @@ export function* somOlp(X, grid = [10, 10], options) {
     const { U, value } = assign(data, W, P);
     return { V: weightedMean(data.X, U, W), state: U, value };
   };
-  return yield* iterate(data, W, step, { stopping: tolerance(tol, maxIter), view: olpView(R), keep: samePoints });
+  return yield* iterate(data, W, step, { stopping: tolerance(tol, maxIter), view: softMap(R, true), keep: samePoints });
 }
 
 /**
@@ -173,7 +291,7 @@ export function* applySomOlp(X, centers, grid, options) {
     const { U, value } = assign(data, W, P);
     return { V: W, state: U, value };
   };
-  return yield* iterate(data, V, step, { stopping: steady(tol, maxIter), view: olpView(R), keep: samePoints, fixed });
+  return yield* iterate(data, V, step, { stopping: steady(tol, maxIter), view: softMap(R, true), keep: samePoints, fixed });
 }
 
 /**
@@ -220,8 +338,14 @@ function olp(R, lam, gamma) {
  */
 const samePoints = (P, data) => (P.rows === data.X.rows ? P : null);
 
-/** The view of SOM-OLP: a copy of the memberships (the next step reads them), and the latent positions. */
-const olpView = R => loop => fitted(loop, argmaxRows(loop.state), copyMatrix(loop.state), multiply(loop.state, R), copyMatrix(R));
+/** Unit probabilities and either their mean coordinate or the winning unit. */
+function softMap(R, continuous) {
+  checkBoolean(continuous, 'continuous');
+  return loop => {
+    const P = copyMatrix(loop.state), labels = argmaxRows(P);
+    return fitted(loop, labels, P, continuous ? multiply(P, R) : unitPositions(R, labels), copyMatrix(R));
+  };
+}
 
 function multiply(A, B) {
   const out = new Float64Array(A.rows * B.cols);
@@ -286,10 +410,15 @@ function sigmas(sigma, sigmaEnd, R) {
 /** The view of a map: the best-matching units of the prototypes reached. */
 function mapView(R) {
   return loop => {
-    const labels = nearest(loop.data.X, loop.V), q = R.cols, emb = new Float64Array(labels.length * q);
-    labels.forEach((j, i) => emb.set(R.data.subarray(j * q, (j + 1) * q), i * q));
-    return fitted(loop, labels, null, { data: emb, rows: labels.length, cols: q }, copyMatrix(R));
+    const labels = nearest(loop.data.X, loop.V);
+    return fitted(loop, labels, null, unitPositions(R, labels), copyMatrix(R));
   };
+}
+
+function unitPositions(R, labels) {
+  const q = R.cols, emb = new Float64Array(labels.length * q);
+  labels.forEach((j, i) => emb.set(R.data.subarray(j * q, (j + 1) * q), i * q));
+  return { data: emb, rows: labels.length, cols: q };
 }
 
 /** Spread the normalized grid over the leading principal axes of centered X. */

@@ -36,6 +36,10 @@ def place_new_points() -> ub.Result:
     ub.apply.som(X, m.centers, (3, 3))
     ub.apply.batch_som(X, m.centers, np.zeros((9, 2)))
     ub.apply.som_olp(X, m.centers, (3, 3), lam=0.5, gamma=1.0, max_iter=None, tol=0.0)
+    model = ub.stvq(X, (3, 3), sigma=0.7, lam=1, continuous=True)
+    ub.apply.stvq(X, model.centers, (3, 3), sigma=0.7, lam=1, continuous=False)
+    ub.steps.stvq(X, (3, 3), sigma=0.7, lam=1, init=model.centers, max_iter=None)
+    ub.steps.apply.stvq(X, model.centers, (3, 3), sigma=0.7, lam=1)
     return ub.apply.som_olp(X + 1.0, m.centers, (3, 3), lam=0.5, gamma=1.0)
 
 
@@ -107,6 +111,9 @@ def wrong_arguments() -> None:
     ub.apply.rmcm(X, X)  # type: ignore[call-arg]  # and required
     ub.rscm(X, 3, 0.5)  # type: ignore[call-arg]
     ub.apply.rscm(X, X)  # type: ignore[call-arg]
+    ub.stvq(X, (3, 3), lam=1)  # type: ignore[call-arg]
+    ub.apply.stvq(X, X, (3, 3), sigma=1)  # type: ignore[call-arg]
+    ub.steps.stvq(X, (3, 3), sigma=1, lam=1, continuous=1)  # type: ignore[arg-type]
     space = {"x": ub.uniform(0.0, 1.0)}
     ub.minimize(lambda p: 0.0, space, 5, n_startpu=2)  # type: ignore[call-arg]
     ub.minimize(lambda p: 0.0, space, 5, gamma="0.2")  # type: ignore[arg-type]

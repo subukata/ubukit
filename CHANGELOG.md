@@ -9,6 +9,10 @@ versions keep the API and change results only to fix bugs, listed under
 
 ### Added
 
+- `stvq` (soft topographic vector quantization) in Python and JavaScript,
+  including `steps`, `apply` and `steps.apply`. The embedding gives the most
+  probable unit's coordinates by default. The `continuous` option gives
+  the probability-weighted mean of the unit coordinates.
 - `rscm` (πRSCM) in Python and JavaScript, including `steps`, `apply` and
   `steps.apply`. Each point contributes equally to every distinct cluster
   represented in its `delta`-neighborhood.

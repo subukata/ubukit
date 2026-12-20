@@ -1,4 +1,4 @@
-"""Self-organizing maps: online SOM, batch SOM and SOM-OLP.
+"""Self-organizing maps: online SOM, batch SOM, STVQ and SOM-OLP.
 
 Units sit on a rectangular grid; unit j = row * cols + col has coordinates
 (row, col). Prototypes start on the leading principal plane unless given.
@@ -131,19 +131,63 @@ def batch_som(
     def step(data, W, _, t):
         labels = nearest(data.X, W, data.xx)
         s = _geometric(s0, s1, t / (epochs - 1)) if epochs > 1 else s0
-        # exp(-(d / s)^2 / 2): finite for any width, the identity in its limit.
-        with np.errstate(over="ignore"):
-            Kr = np.exp(-0.5 * ((gr[:, None] - gr) / s) ** 2)
-            Kc = np.exp(-0.5 * ((gc[:, None] - gc) / s) ** 2)
+        Kr, Kc = _axis_kernel(gr, s), _axis_kernel(gc, s)
         sums, counts = label_sums(data.X, labels, len(W))
-        num = Kc @ (Kr @ sums.reshape(rows, -1)).reshape(rows, cols, -1)
+        num = _grid_product(Kr, Kc, sums)
         den = (Kr @ counts.reshape(rows, cols) @ Kc.T).ravel()
         out = W.copy()
         ok = den > 0
-        out[ok] = num.reshape(len(W), -1)[ok] / den[ok, None]
+        out[ok] = num[ok] / den[ok, None]
         return out, labels, None
 
     return (yield from iterate(data, W, step, stopping=Schedule(epochs), view=_map(R)))
+
+
+def _axis_kernel(axis: np.ndarray, sigma: float) -> np.ndarray:
+    # Divide before squaring so the diagonal stays one even at tiny widths.
+    with np.errstate(over="ignore"):
+        return np.exp(-0.5 * ((axis[:, None] - axis) / sigma) ** 2)
+
+
+def _grid_product(Kr: np.ndarray, Kc: np.ndarray, A: np.ndarray) -> np.ndarray:
+    """Apply the separable kernel to a (units, features) matrix."""
+    rows, cols = len(Kr), len(Kc)
+    return (Kc @ (Kr @ A.reshape(rows, -1)).reshape(rows, cols, -1)).reshape(len(A), -1)
+
+
+def stvq(
+    X: ArrayLike,
+    grid: Grid = (10, 10),
+    *,
+    sigma: float,
+    lam: float,
+    init: MapInit = "pca",
+    pca_scale: float = 2.0,
+    max_iter: int | None = 100,
+    tol: float = 1e-6,
+    continuous: bool = False,
+) -> Steps:
+    """Soft topographic vector quantization at fixed width and temperature.
+
+    A unit's cost averages squared distances to prototypes over its normalized
+    Gaussian neighborhood of width ``sigma``. The assignment is the softmax of
+    negative costs at temperature ``lam``. Both parameters must be positive.
+    ``grid`` is (rows, cols) or a (K, Q) matrix of unit coordinates. The
+    embedding selects the most probable unit by default. ``continuous=True``
+    returns the probability-weighted mean of the coordinates instead.
+    """
+    R = _grid(grid)
+    view = _soft_map(R, continuous)
+    max_iter, tol = check_max_iter(max_iter), check_float(tol, "tol", 0.0)
+    pca_scale = check_float(pca_scale, "pca_scale", 0.0, strict=True)
+    assign, update = _stvq(grid, R, sigma, lam)
+    data, W = _setup(X, R, init, pca_scale)
+
+    def step(data, W, _, t):
+        P, value = assign(data, W)
+        return update(data, W, P), P, value
+
+    return (yield from iterate(data, W, step, stopping=Tolerance(tol, max_iter), view=view))
 
 
 def som_olp(
@@ -184,7 +228,9 @@ def som_olp(
 
     stopping = Tolerance(tol, max_iter)
     return (
-        yield from iterate(data, W, step, stopping=stopping, view=_olp_view(R), keep=_same_points)
+        yield from iterate(
+            data, W, step, stopping=stopping, view=_soft_map(R, True), keep=_same_points
+        )
     )
 
 
@@ -206,6 +252,32 @@ def apply_som(X: ArrayLike, centers: ArrayLike, grid: Grid) -> Steps:
 
 
 apply_batch_som = apply_som
+
+
+def apply_stvq(
+    X: ArrayLike,
+    centers: ArrayLike,
+    grid: Grid,
+    *,
+    sigma: float,
+    lam: float,
+    continuous: bool = False,
+) -> Steps:
+    """Assign X once on a fixed STVQ map with its training width and temperature.
+
+    ``continuous`` selects the mean coordinate in place of the most probable
+    unit's coordinate. It affects only the embedding.
+    """
+    R = _grid(grid)
+    view = _soft_map(R, continuous)
+    assign, _ = _stvq(grid, R, sigma, lam)
+    data, W, C = start_fixed(X, centers, len(R))
+
+    def step(data, W, _, t):
+        P, value = assign(data, W)
+        return W, P, value
+
+    return (yield from iterate(data, W, step, stopping=Schedule(1), view=view, fixed=C))
 
 
 def apply_som_olp(
@@ -247,11 +319,56 @@ def apply_som_olp(
             W,
             step,
             stopping=Steady(tol, max_iter),
-            view=_olp_view(R),
+            view=_soft_map(R, True),
             keep=_same_points,
             fixed=C,
         )
     )
+
+
+def _stvq(grid: Grid, R: np.ndarray, sigma: float, lam: float) -> tuple[Callable, Callable]:
+    """STVQ's two uses of H: average costs with H, spread weights with H.T."""
+    sigma = check_float(sigma, "sigma", 0.0, strict=True)
+    lam = check_float(lam, "lam", 0.0, strict=True)
+    if np.ndim(grid) == 1:
+        rows, cols = _shape(grid)
+        Kr, Kc = _axis_kernel(np.arange(rows), sigma), _axis_kernel(np.arange(cols), sigma)
+        Kr /= Kr.sum(axis=1, keepdims=True)
+        Kc /= Kc.sum(axis=1, keepdims=True)
+
+        def smooth(A, transpose=False):
+            return _grid_product(Kr.T, Kc.T, A) if transpose else _grid_product(Kr, Kc, A)
+
+    else:
+        # The Gaussian factors over coordinate dimensions, even off a grid.
+        H = _axis_kernel(R[:, 0], sigma)
+        for axis in R.T[1:]:
+            H *= _axis_kernel(axis, sigma)
+        H /= H.sum(axis=1, keepdims=True)
+
+        def smooth(A, transpose=False):
+            return (H.T if transpose else H) @ A
+
+    def assign(data, W):
+        # Bias-variance decomposition of sum_k H[j,k] ||x - w_k||^2.
+        # Clamp the origin to the prototype bounds. A constant
+        # feature then has exactly zero variance even at tiny temperatures.
+        origin = np.clip(0.0, W.min(axis=0), W.max(axis=0))
+        offsets = W - origin
+        moments = smooth(np.column_stack((offsets, sq_norms(offsets))))
+        means = moments[:, :-1]
+        variance = np.maximum(moments[:, -1] - sq_norms(means), 0.0)
+        cost = sqdist(data.X, means + origin, data.xx)
+        cost += variance
+        return softmin(cost, lam, "lam")
+
+    def update(data, W, P):
+        # (P H).T X = H.T (P.T X), and likewise for the mass of each unit.
+        sums = smooth(np.column_stack((P.T @ data.X, P.sum(axis=0))), transpose=True)
+        mass = sums[:, -1:]
+        return np.divide(sums[:, :-1], mass, out=W.copy(), where=mass > 0)
+
+    return assign, update
 
 
 def _olp(
@@ -300,12 +417,14 @@ def _same_points(P: np.ndarray, data: Data) -> np.ndarray | None:
     return P if len(P) == len(data.X) else None
 
 
-def _olp_view(R: np.ndarray) -> Callable[[Loop], Result]:
-    """The view of SOM-OLP: the memberships, and the latent positions they give."""
+def _soft_map(R: np.ndarray, continuous: bool) -> Callable[[Loop], Result]:
+    """Unit probabilities and either their mean coordinate or the winning unit."""
+    continuous = check_bool(continuous, "continuous")
 
     def view(loop: Loop) -> Result:
-        P = loop.state.copy()  # the next step reads it
-        return fitted(loop, P.argmax(axis=1), P, P @ R, R.copy())
+        P = loop.state.copy()
+        labels = P.argmax(axis=1)
+        return fitted(loop, labels, P, P @ R if continuous else R[labels], R.copy())
 
     return view
 

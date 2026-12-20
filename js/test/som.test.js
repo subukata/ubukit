@@ -21,6 +21,7 @@ test('unit coordinates of rectangular grids', () => {
     for (const r of [
       ub.som(X, [rows, cols], { epochs: 1, seed: 0 }),
       ub.batchSom(X, [rows, cols], { epochs: 2 }),
+      ub.stvq(X, [rows, cols], { sigma: 1, lam: 1, maxIter: 3 }),
       ub.somOlp(X, [rows, cols], { lam: 1, gamma: 1, maxIter: 3 }),
     ]) {
       assert.deepEqual(r.unitCoordinates, { data: expected, rows: rows * cols, cols: 2 }, `${rows} x ${cols}`);
@@ -54,6 +55,79 @@ test('rows of unit coordinates may be typed arrays, as matrix reads them', () =>
   assert.deepEqual(ub.apply.somOlp(X, ub.matrix(rows), typed, { lam: 1, gamma: 1 }).embedding,
     ub.apply.somOlp(X, ub.matrix(rows), rows, { lam: 1, gamma: 1 }).embedding);
   assert.throws(() => ub.batchSom(X, typed), /grid must be \[rows, cols\]/); // a rectangular grid only
+});
+
+test('stvq smooths the distances and spreads the probabilities back over the units', () => {
+  const X = [[-2], [0], [1], [3]], init = [[-3], [0], [2]], sigma = 0.8, lam = 1.1;
+  const normalize = v => v.map(x => x / v.reduce((a, b) => a + b));
+  for (const grid of [[1, 3], [[0], [0.25], [1.5]]]) {
+    const R = Array.isArray(grid[0]) ? grid.flat() : [0, 1, 2];
+    const H = R.map(a => normalize(R.map(b => Math.exp(-0.5 * ((a - b) / sigma) ** 2))));
+    let W = init.flat(), t = 0;
+    for (const p of ub.steps.stvq(X, grid, { sigma, lam, init, maxIter: 5, tol: 0 })) {
+      const cost = X.map(([x]) => H.map(h => h.reduce((s, w, k) => s + w * (x - W[k]) ** 2, 0)));
+      const P = cost.map(row => normalize(row.map(c => Math.exp(-c / lam))));
+      const value = P.reduce((s, row, i) => s + row.reduce((a, u, j) => a + u * (cost[i][j] + lam * Math.log(u)), 0), 0);
+      W = W.map((_, k) => {
+        const weights = P.map(row => row.reduce((s, u, j) => s + u * H[j][k], 0));
+        return normalize(weights).reduce((s, u, i) => s + u * X[i][0], 0);
+      });
+      const r = p.result(), expected = P.flat();
+      r.membership.data.forEach((u, j) => assert.ok(Math.abs(u - expected[j]) < 1e-11));
+      r.centers.data.forEach((v, k) => assert.ok(Math.abs(v - W[k]) < 1e-11));
+      assert.ok(Math.abs(r.history[t++] - value) < 1e-11);
+      assert.deepEqual(Array.from(r.labels), P.map(row => row.indexOf(Math.max(...row))));
+    }
+    assert.equal(t, 5);
+  }
+});
+
+test('stvq continuous only changes the embedding, also with fixed prototypes', () => {
+  const X = [[-2], [0], [2]], W = [[-1], [1]], R = [[-2, 1], [2, 3]];
+  const options = { sigma: 2, lam: 1 }, fitOptions = { ...options, init: W, maxIter: 1 };
+  const fit = ub.stvq(X, R, fitOptions), fixed = ub.apply.stvq(X, W, R, options);
+  assert.deepEqual(ub.toRows(fixed.centers), W);
+  assert.deepEqual(fixed.membership, fit.membership);
+  assert.deepEqual(fixed.history, fit.history);
+  assert.deepEqual([fixed.nIter, fixed.stopReason], [1, 'schedule']);
+  for (const [discrete, continuous] of [
+    [fit, ub.stvq(X, R, { ...fitOptions, continuous: true })],
+    [fixed, ub.apply.stvq(X, W, R, { ...options, continuous: true })],
+    [fixed, ub.steps.apply.stvq(X, W, R, { ...options, continuous: true }).next().value.result()],
+  ]) {
+    assert.deepEqual(Array.from(discrete.labels), [0, 0, 1]);
+    assert.deepEqual(ub.toRows(discrete.embedding), [R[0], R[0], R[1]]);
+    assert.deepEqual({ ...continuous, embedding: discrete.embedding }, discrete);
+    assert.deepEqual(ub.toRows(continuous.embedding), ub.toRows(discrete.membership).map(([a, b]) => [2 * (b - a), a + 3 * b]));
+    assert.deepEqual(ub.toRows(continuous.embedding)[1], [0, 2]);
+  }
+});
+
+test('stvq keeps coincident prototypes tied at low temperature', () => {
+  const r = ub.apply.stvq([[0, 0]], Array(6).fill([1, 1]), [2, 3], { sigma: 0.7, lam: 1e-20 });
+  assert.deepEqual(ub.toRows(r.membership), [Array(6).fill(1 / 6)]);
+  assert.deepEqual(Array.from(r.labels), [0]);
+});
+
+test('stvq divides coordinate differences before squaring', () => {
+  const probabilities = s => ub.apply.stvq([[0]], [[0], [1], [2]], [[0], [s], [2]], { sigma: s, lam: 0.5 }).membership;
+  assert.deepEqual(probabilities(1e-180), probabilities(1e-3));
+});
+
+test('stvq handles tiny widths and temperatures and validates its options', () => {
+  const X = [[0], [1], [2]], W = [[0], [2]];
+  for (const grid of [[1, 2], [[0], [1]]]) {
+    const r = ub.apply.stvq(X, W, grid, { sigma: 1e-320, lam: 1e-320 });
+    assert.deepEqual(ub.toRows(r.membership), [[1, 0], [0.5, 0.5], [0, 1]]);
+    assert.deepEqual(Array.from(r.history), [1]);
+  }
+  for (const f of [o => ub.stvq(X, [1, 2], o), o => ub.apply.stvq(X, W, [1, 2], o)]) {
+    assert.throws(() => f({ sigma: 0, lam: 1 }), /sigma/);
+    assert.throws(() => f({ lam: 1 }), /sigma/);
+    assert.throws(() => f({ sigma: 1 }), /lam/);
+    assert.throws(() => f({ sigma: 1, lam: -1 }), /lam/);
+    assert.throws(() => f({ sigma: 1, lam: 1, continuous: 1 }), /continuous/);
+  }
 });
 
 test('somOlp history is the objective', () => {

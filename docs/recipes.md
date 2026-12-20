@@ -65,6 +65,30 @@ assert np.array_equal(applied.membership, before.membership)  # saved exactly
 # plt.scatter(*(model["centers"] * model["scale"] + model["mean"]).T, c="k", marker="x")
 ```
 
+## Discrete and continuous coordinates from one STVQ fit
+
+*Unreleased; planned for 0.5.0.*
+
+In STVQ, `sigma` measures neighborhood width in grid steps and `lam`
+measures temperature in squared data units. Use the default coordinates
+to count points per unit. For a scatter plot, `continuous=True` places a
+point at the mean of the unit coordinates under its probabilities. Both
+views can be read from one result.
+
+```python
+grid = (8, 8)
+params = {"sigma": 0.7, "lam": 0.2}
+st = ub.stvq(X, grid, **params, continuous=True)
+discrete = st.unit_coordinates[st.labels]
+counts = np.bincount(st.labels, minlength=len(st.centers)).reshape(grid)
+assert counts.sum() == len(X)
+np.testing.assert_allclose(st.embedding, st.membership @ st.unit_coordinates)
+points = ub.apply.stvq([[1.0, 2.0]], st.centers, grid, **params, continuous=True)
+```
+
+To place new points, keep the training grid, width and temperature.
+Passing the grid shape lets UbuKit smooth along its two axes separately.
+
 ## SOM-OLP's scales and diagnostics
 
 SOM-OLP adds a squared distance in the data and one on the grid,

@@ -36,6 +36,7 @@ CLUSTERING = ("ari", "qe")
 GIVEN = {"init": "init"}  # the dataset's fixed initial centers
 HIGH_D_FCM = {"m": 1.2, "max_iter": 30, "tol": 0.0}
 NUMBA = {"engine": "numba"}
+STVQ10 = {"sigma": 0.7, "lam": 5.0, "max_iter": 10, "tol": 0.0}
 OLP30 = {"lam": 5.0, "gamma": 1.0, "max_iter": 30, "tol": 0.0}
 OLP10 = OLP30 | {"max_iter": 10}
 
@@ -70,6 +71,8 @@ CASES = [
     # A large map: memory or time that grows with the square of the units shows here.
     Case("som 40x40", "som", "small", ("X", (40, 40)), {"epochs": 1, "seed": 0}, parity=False),
     Case("som D=784", "som", "latent784", ("X", (10, 10)), {"epochs": 1, "seed": 0}, parity=False),
+    Case("stvq", "stvq", "small", ("X", (10, 10)), STVQ10),
+    Case("stvq 20x20", "stvq", "small", ("X", (20, 20)), STVQ10),
     Case(
         "som_olp",
         "som_olp",
@@ -97,6 +100,14 @@ CASES = [
     Case("neighborhood reuse", "neighborhood_reuse", "embed", ("X", "Y", 5), quality=("value",)),
     # Trained prototypes applied to new data: the dataset's centers, fixed.
     Case("fcm apply", "apply.fcm", "blobs", ("X", "init"), {"m": 2.0}, ("ari",)),
+    Case(
+        "stvq apply",
+        "apply.stvq",
+        "small",
+        ("X", "init", (2, 5)),
+        {"sigma": 0.7, "lam": 5.0},
+        ("ari",),
+    ),
     Case(
         "som_olp apply",
         "apply.som_olp",
