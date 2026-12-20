@@ -28,13 +28,14 @@ const runs = generator => (...args) => run(generator(...args));
 /** The generators of apply: trained prototypes, fixed, applied to new data. */
 const applying = Object.freeze({
   kmeans: cluster.applyKmeans, fcm: cluster.applyFcm, efcm: cluster.applyEfcm, rcm: cluster.applyRcm,
-  rmcm: cluster.applyRmcm, rscm: cluster.applyRscm,
+  rscm: cluster.applyRscm, rmcm: cluster.applyRmcm, rmcm2: cluster.applyRmcm2,
   som: maps.applySom, batchSom: maps.applyBatchSom, somOlp: maps.applySomOlp, stvq: maps.applyStvq,
 });
 
 /** Step generators of every fitting function (yield after each iteration or epoch), and of apply. */
 export const steps = Object.freeze({
-  kmeans: cluster.kmeans, fcm: cluster.fcm, efcm: cluster.efcm, rcm: cluster.rcm, rmcm: cluster.rmcm, rscm: cluster.rscm,
+  kmeans: cluster.kmeans, fcm: cluster.fcm, efcm: cluster.efcm, rcm: cluster.rcm,
+  rscm: cluster.rscm, rmcm: cluster.rmcm, rmcm2: cluster.rmcm2,
   som: maps.som, batchSom: maps.batchSom, somOlp: maps.somOlp, stvq: maps.stvq, apply: applying,
 });
 
@@ -45,7 +46,7 @@ export const steps = Object.freeze({
  */
 export const apply = Object.freeze({
   kmeans: runs(applying.kmeans), fcm: runs(applying.fcm), efcm: runs(applying.efcm), rcm: runs(applying.rcm),
-  rmcm: runs(applying.rmcm), rscm: runs(applying.rscm),
+  rscm: runs(applying.rscm), rmcm: runs(applying.rmcm), rmcm2: runs(applying.rmcm2),
   som: runs(applying.som), batchSom: runs(applying.batchSom), somOlp: runs(applying.somOlp), stvq: runs(applying.stvq),
 });
 
@@ -61,11 +62,14 @@ export const efcm = runs(cluster.efcm);
 /** Rough c-means (p = 1) and ExRCM. */
 export const rcm = runs(cluster.rcm);
 
+/** Rough set c-means with normalized upper approximations (πRSCM). */
+export const rscm = runs(cluster.rscm);
+
 /** Rough membership c-means. */
 export const rmcm = runs(cluster.rmcm);
 
-/** Rough set c-means with normalized upper approximations (πRSCM). */
-export const rscm = runs(cluster.rscm);
+/** Objective function-based rough membership c-means. */
+export const rmcm2 = runs(cluster.rmcm2);
 
 /** Online SOM. */
 export const som = runs(maps.som);

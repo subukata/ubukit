@@ -16,7 +16,7 @@ from scipy.spatial.distance import pdist, squareform
 from scipy.special import gammaln
 from scipy.stats import spearmanr
 
-__all__ = [
+__all__ = [  # noqa: RUF022  # Rough methods follow publication order.
     "ami",
     "ari",
     "batch_som",
@@ -31,8 +31,9 @@ __all__ = [
     "lcmc",
     "neighborhood_scores",
     "rcm",
-    "rmcm",
     "rscm",
+    "rmcm",
+    "rmcm2",
     "som",
     "som_olp",
     "stvq",
@@ -112,6 +113,18 @@ def _neighborhood(X, delta):
     return A / A.sum(axis=1, keepdims=True)  # dense (N, N)
 
 
+def rscm(X, k, *, delta, init, max_iter=300):
+    P = _neighborhood(X, delta)
+
+    def step(X, V):
+        R = P @ np.eye(len(V))[_sqd(X, V).argmin(axis=1)]
+        upper = R > 0
+        U = upper / upper.sum(axis=1, keepdims=True)
+        return _mean(U, X, V), U.argmax(axis=1)
+
+    return _clusters(X, init, step, max_iter, 0.0)
+
+
 def rmcm(X, k, *, delta, init, max_iter=300):
     P = _neighborhood(X, delta)
 
@@ -122,14 +135,13 @@ def rmcm(X, k, *, delta, init, max_iter=300):
     return _clusters(X, init, step, max_iter, 0.0)
 
 
-def rscm(X, k, *, delta, init, max_iter=300):
+def rmcm2(X, k, *, delta, init, max_iter=300):
     P = _neighborhood(X, delta)
 
     def step(X, V):
-        R = P @ np.eye(len(V))[_sqd(X, V).argmin(axis=1)]
-        upper = R > 0
-        U = upper / upper.sum(axis=1, keepdims=True)
-        return _mean(U, X, V), U.argmax(axis=1)
+        costs = P.T @ _sqd(X, V)
+        R = P @ np.eye(len(V))[costs.argmin(axis=1)]
+        return _mean(R, X, V), R.argmax(axis=1)
 
     return _clusters(X, init, step, max_iter, 0.0)
 

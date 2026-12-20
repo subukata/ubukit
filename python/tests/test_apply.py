@@ -15,8 +15,9 @@ CLUSTERINGS = {
     "fcm": {"m": 1.5},
     "efcm": {"tau": 0.7},
     "rcm": {"alpha": 1.3, "beta": 0.2, "p": 1.0},
-    "rmcm": {"delta": 0.8},
     "rscm": {"delta": 2.5},
+    "rmcm": {"delta": 0.8},
+    "rmcm2": {"delta": 0.8},
 }
 
 
@@ -48,8 +49,9 @@ def test_a_clustering_applied_assigns_as_its_training_does(blobs, name):
         ("rcm", "alpha"),
         ("rcm", "beta"),
         ("rcm", "p"),
-        ("rmcm", "delta"),
         ("rscm", "delta"),
+        ("rmcm", "delta"),
+        ("rmcm2", "delta"),
     ],
 )
 def test_the_parameters_of_the_model_are_required(blobs, name, missing):
@@ -206,8 +208,20 @@ def test_invalid_arguments(blobs, call, error, match):
 
 
 def test_apply_lists_every_method_and_pickles():
-    names = ["batch_som", "efcm", "fcm", "kmeans", "rcm", "rmcm", "rscm", "som", "som_olp", "stvq"]
-    assert sorted(ub.apply.__all__) == sorted(ub.steps.apply.__all__) == names
+    names = [
+        "batch_som",
+        "efcm",
+        "fcm",
+        "kmeans",
+        "rcm",
+        "rscm",
+        "rmcm",
+        "rmcm2",
+        "som",
+        "som_olp",
+        "stvq",
+    ]
+    assert ub.apply.__all__ == ub.steps.apply.__all__ == names
     for name in names:
         function = getattr(ub.apply, name)
         assert function.__wrapped__ is getattr(ub.steps.apply, name)

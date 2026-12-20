@@ -186,7 +186,7 @@ function showCode() {
   $('python').setAttribute('aria-pressed', python);
   $('javascript').setAttribute('aria-pressed', !python);
   $('snippet-text').textContent = example(runs, active.size, python);
-  const development = runs.some(r => r.id === 'stvq' || r.id === 'rscm');
+  const development = runs.some(r => ['rscm', 'rmcm2', 'stvq'].includes(r.id));
   $('version').hidden = !development;
   $('setup').textContent = development ? 'Development checkout' :
     python ? 'Python 3.12+ · pip install ubukit' : 'Node.js 22+ · npm install ubukit';
@@ -297,7 +297,7 @@ $('copy-code').onclick = async () => {
 function compare(id) {
   const partner = {
     kmeans: 'fcm', fcm: 'kmeans', efcm: 'fcm', rcm: 'kmeans',
-    rmcm: method('rscm') ? 'rscm' : 'rcm', rscm: 'rmcm',
+    rscm: 'rmcm', rmcm: method('rscm') ? 'rscm' : 'rcm', rmcm2: 'rmcm',
     som: 'batchSom', batchSom: 'som', stvq: 'somOlp', somOlp: method('stvq') ? 'stvq' : 'batchSom',
   }[id];
   positions = false;

@@ -5,10 +5,12 @@ Please report vulnerabilities privately through GitHub's
 not in public issues. Only the latest release receives fixes.
 
 UbuKit computes on in-memory numeric arrays and performs no file, network or
-process access. Its main risk with untrusted input is resource use: fitting
-costs O(N K D) time per iteration and O(N K) memory, `rmcm` builds a
-neighborhood graph (memory bounded by `max_edges`; O(N^2 D) time in
-JavaScript), `trustworthiness`/`continuity` cost O(N^2 (D + k)) time (a
+process access. Its main risk with untrusted input is resource use: a typical
+iteration costs O(N K D) time and O(N K) memory. `rscm`, `rmcm` and
+`rmcm2` also build a graph with E directed edges (bounded by `max_edges`)
+in O(N^2 D) time in JavaScript. Neighborhood operations per iteration
+take O(E + N K) time for `rscm` and `rmcm`, and O(E K) for `rmcm2`.
+`trustworthiness`/`continuity` cost O(N^2 (D + k)) time (a
 `Neighborhood` holds 8 N^2 bytes), and
 `ami` grows with the number of distinct cluster sizes in the labels (0.3 s
 for N = 80,000 with 400 distinct sizes on each side) and holds N + 1

@@ -9,6 +9,9 @@ versions keep the API and change results only to fix bugs, listed under
 
 ### Added
 
+- Objective function-based rough membership c-means (`rmcm2`) in Python
+  and JavaScript, including `steps`, `apply` and `steps.apply`. Its `history`
+  records the objective at each assignment.
 - Five embedding metrics in Python and JavaScript. `knn_recall` and
   `lcmc` measure neighbor overlap. `distance_spearman`, `demap` and
   `centroid_spearman` compare the ordering of pairwise, shortest-path

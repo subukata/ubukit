@@ -88,7 +88,7 @@ Each principle states a rule and the failure it prevents.
    by design: each method has the time and memory of the best algorithm
    known for it (an iteration of the standard step takes O(NKD) time and
    O(NK) memory, and O(N^2) appears only where the method is defined by
-   all pairs, as in `rmcm`, `rscm` and the neighborhood metrics), and each
+   all pairs, as in `rscm`, `rmcm`, `rmcm2` and the neighborhood metrics), and each
    language's hot loops use its fastest means (BLAS products in Python;
    in JavaScript, loops that keep several independent sums in flight).
    The rest is measured against the code before the change, with
@@ -165,15 +165,17 @@ How the principles are realized today. This section changes with the code.
   a step maps `(data, V, state, t)` to `(V, state, objective)`. The data are
   an input of every step, never kept by it: rows sent into the generator
   (`send` in Python, `next(X)` in JavaScript) are prepared by `prepare`
-  (centering and, for `rmcm` and `rscm`, the neighborhood graph). Prototypes
+  (centering and, for `rscm`, `rmcm` and `rmcm2`, the neighborhood graph). Prototypes
   carry over, and state carries over only through the method's `keep`
   (SOM-OLP's memberships); other state is a cache of the old data. The
   standard step, `lloyd(assign, update)`, serves the fuzzy and rough
   c-means. Their `assign` gives the memberships and, for fuzzy methods,
   the objective at them (from the quantities that normalize the memberships).
-  `rmcm` and `rscm` share the graph and nearest-center assignments. `rmcm`
-  divides each point's weight among its neighbors and `rscm` among the
-  distinct clusters represented by those neighbors.
+  `rscm`, `rmcm` and `rmcm2` share a sparse neighborhood graph. The
+  first two start with nearest-center votes. `rscm` splits the weight
+  among distinct clusters and `rmcm` averages the votes. `rmcm2` sends
+  costs through the transpose of the graph before taking the minimum,
+  then averages the votes with the original graph.
   k-means (an exact accelerated step with Hamerly's bounds),
   the online SOM (one epoch), the batch SOM, STVQ and SOM-OLP
   (memberships that depend on the previous ones) have their own.

@@ -7,7 +7,7 @@ const C = [[1, 1], [4, 1], [1, 4]];
 const sq = (a, b) => a.reduce((s, v, f) => s + (v - b[f]) ** 2, 0);
 const CLUSTERINGS = {
   kmeans: {}, fcm: { m: 1.5 }, efcm: { tau: 0.7 }, rcm: { alpha: 1.3, beta: 0.2, p: 1 },
-  rmcm: { delta: 0.8 }, rscm: { delta: 2.5 },
+  rscm: { delta: 2.5 }, rmcm: { delta: 0.8 }, rmcm2: { delta: 2.5 },
 };
 
 test('a clustering applied assigns as its training does', () => {
@@ -29,7 +29,7 @@ test('the parameters of the model are required', () => {
   // default m = 2 gave memberships 0.35 apart.
   for (const [name, missing] of [
     ['fcm', 'm'], ['efcm', 'tau'], ['rcm', 'alpha'], ['rcm', 'beta'], ['rcm', 'p'],
-    ['rmcm', 'delta'], ['rscm', 'delta'],
+    ['rscm', 'delta'], ['rmcm', 'delta'], ['rmcm2', 'delta'],
   ]) {
     const { [missing]: _, ...options } = CLUSTERINGS[name];
     assert.throws(() => ub.apply[name](X, C, options), new RegExp(`${missing} must be`), name);

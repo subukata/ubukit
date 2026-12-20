@@ -21,11 +21,24 @@ kmeans = _stepwise(_steps.apply.kmeans, "kmeans", __name__)
 fcm = _stepwise(_steps.apply.fcm, "fcm", __name__)
 efcm = _stepwise(_steps.apply.efcm, "efcm", __name__)
 rcm = _stepwise(_steps.apply.rcm, "rcm", __name__)
-rmcm = _stepwise(_steps.apply.rmcm, "rmcm", __name__)
 rscm = _stepwise(_steps.apply.rscm, "rscm", __name__)
+rmcm = _stepwise(_steps.apply.rmcm, "rmcm", __name__)
+rmcm2 = _stepwise(_steps.apply.rmcm2, "rmcm2", __name__)
 som = _stepwise(_steps.apply.som, "som", __name__)
 batch_som = _stepwise(_steps.apply.batch_som, "batch_som", __name__)
 som_olp = _stepwise(_steps.apply.som_olp, "som_olp", __name__)
 stvq = _stepwise(_steps.apply.stvq, "stvq", __name__)
 
-__all__ = ["batch_som", "efcm", "fcm", "kmeans", "rcm", "rmcm", "rscm", "som", "som_olp", "stvq"]
+__all__ = [  # noqa: RUF022  # Rough methods follow publication order.
+    "batch_som",
+    "efcm",
+    "fcm",
+    "kmeans",
+    "rcm",
+    "rscm",
+    "rmcm",
+    "rmcm2",
+    "som",
+    "som_olp",
+    "stvq",
+]

@@ -13,8 +13,9 @@ CONVERGING = {
     "fcm": ((4,), {"seed": 1}),
     "efcm": ((4,), {"seed": 1, "tau": 0.5}),
     "rcm": ((4,), {"seed": 1}),
-    "rmcm": ((4,), {"delta": 0.5, "seed": 1}),
     "rscm": ((4,), {"delta": 0.5, "seed": 1}),
+    "rmcm": ((4,), {"delta": 0.5, "seed": 1}),
+    "rmcm2": ((4,), {"delta": 0.5, "seed": 1}),
     "som_olp": (((3, 3),), {"lam": 0.5, "gamma": 1.0}),
     "stvq": (((3, 3),), {"sigma": 0.6, "lam": 0.5}),
 }
@@ -218,7 +219,9 @@ STEADY = {
 }
 
 
-@pytest.mark.parametrize("name", ["kmeans", "fcm", "efcm", "rcm", "rmcm", "rscm", "stvq", *STEADY])
+@pytest.mark.parametrize(
+    "name", ["kmeans", "fcm", "efcm", "rcm", "rscm", "rmcm", "rmcm2", "stvq", *STEADY]
+)
 def test_new_data_continue_from_the_current_prototypes(blobs, name):
     # These methods carry only their prototypes (other state is recomputed),
     # so the iteration after new data, here moved and shifted, equals one
@@ -277,13 +280,15 @@ def test_steps_lists_every_fitting_function():
         "fcm",
         "kmeans",
         "rcm",
-        "rmcm",
         "rscm",
+        "rmcm",
+        "rmcm2",
         "som",
         "som_olp",
         "stvq",
     ]
-    assert sorted(set(ub.steps.__all__) - {"apply"}) == fitting
+    assert [name for name in ub.steps.__all__ if name != "apply"] == fitting
+    assert [name for name in ub.__all__ if name in fitting] == fitting
     for name in fitting:
         function = getattr(ub, name)
         assert function.__wrapped__ is getattr(ub.steps, name)
@@ -303,8 +308,9 @@ def test_steps_validate_when_they_start():
         (lambda X: ub.fcm(X, 3, tol=-1.0), "tol"),
         (lambda X: ub.efcm(X, 3, max_iter=0), "max_iter"),
         (lambda X: ub.rcm(X, 3, max_iter=0), "max_iter"),
-        (lambda X: ub.rmcm(X, 3, delta=0.5, max_iter=0), "max_iter"),
         (lambda X: ub.rscm(X, 3, delta=0.5, max_iter=0), "max_iter"),
+        (lambda X: ub.rmcm(X, 3, delta=0.5, max_iter=0), "max_iter"),
+        (lambda X: ub.rmcm2(X, 3, delta=0.5, max_iter=0), "max_iter"),
         (lambda X: ub.som(X, (3, 3), epochs=0), "epochs"),
         (lambda X: ub.batch_som(X, (3, 3), sigma=0.0), "sigma"),
         (lambda X: ub.som_olp(X, (3, 3), lam=1.0, gamma=1.0, tol=-1.0), "tol"),
@@ -312,8 +318,9 @@ def test_steps_validate_when_they_start():
         # k, a named init and the seed were checked after the data (or, for a
         # seed, by NumPy after the PCA start).
         (lambda X: ub.kmeans(X, 0), "^k must"),
-        (lambda X: ub.rmcm(X, 0, delta=0.5), "^k must"),
         (lambda X: ub.rscm(X, 0, delta=0.5), "^k must"),
+        (lambda X: ub.rmcm(X, 0, delta=0.5), "^k must"),
+        (lambda X: ub.rmcm2(X, 0, delta=0.5), "^k must"),
         (lambda X: ub.fcm(X, 3, init="random"), "^init must"),
         (lambda X: ub.efcm(X, 3, seed=-1), "^seed must"),
         (lambda X: ub.rcm(X, 3, seed=True), "^seed must"),

@@ -317,42 +317,6 @@ def _rcm(alpha: float, beta: float, p: float, kernels: ModuleType | None = None)
     return assign
 
 
-def rmcm(
-    X: ArrayLike,
-    k: int,
-    *,
-    delta: float,
-    init: Init = "k-means++",
-    max_iter: int | None = 300,
-    max_edges: int = 10_000_000,
-    seed: int | None = None,
-) -> Steps:
-    """Rough membership c-means.
-
-    With P the row-normalized delta-neighborhood graph (self included) and H
-    the one-hot nearest-center assignment, memberships are R = P H.
-
-    Args:
-        delta: neighborhood radius (Euclidean, inclusive); required, by name.
-        max_edges: refuse graphs with more directed edges than this.
-    """
-    assign, prepare = _neighborhood_rule(delta, max_edges, upper=False)
-    return (yield from _fit_neighbors(X, k, init, max_iter, seed, assign, prepare))
-
-
-def apply_rmcm(
-    X: ArrayLike, centers: ArrayLike, *, delta: float, max_edges: int = 10_000_000
-) -> Steps:
-    """The rough memberships of X for the fixed ``centers`` (``ubukit.apply.rmcm``).
-
-    The neighborhoods are those within X, so the memberships of a point
-    depend on the points given with it: X given whole and X given in parts
-    differ, and a point given alone gets the hard assignment of k-means.
-    """
-    assign, prepare = _neighborhood_rule(delta, max_edges, upper=False)
-    return (yield from _applied(X, centers, assign, prepare))
-
-
 def rscm(
     X: ArrayLike,
     k: int,
@@ -373,8 +337,8 @@ def rscm(
         delta: neighborhood radius (Euclidean, inclusive); required, by name.
         max_edges: refuse graphs with more directed edges than this.
     """
-    assign, prepare = _neighborhood_rule(delta, max_edges, upper=True)
-    return (yield from _fit_neighbors(X, k, init, max_iter, seed, assign, prepare))
+    prepare = _prepare_neighbors(delta, max_edges)
+    return (yield from _fit_neighbors(X, k, init, max_iter, seed, _rscm, prepare))
 
 
 def apply_rscm(
@@ -385,8 +349,77 @@ def apply_rscm(
     Neighborhoods are built within X, so a point given alone gets the
     nearest-center assignment.
     """
-    assign, prepare = _neighborhood_rule(delta, max_edges, upper=True)
-    return (yield from _applied(X, centers, assign, prepare))
+    prepare = _prepare_neighbors(delta, max_edges)
+    return (yield from _applied(X, centers, _rscm, prepare))
+
+
+def rmcm(
+    X: ArrayLike,
+    k: int,
+    *,
+    delta: float,
+    init: Init = "k-means++",
+    max_iter: int | None = 300,
+    max_edges: int = 10_000_000,
+    seed: int | None = None,
+) -> Steps:
+    """Rough membership c-means.
+
+    With P the row-normalized delta-neighborhood graph (self included) and H
+    the one-hot nearest-center assignment, memberships are R = P H.
+
+    Args:
+        delta: neighborhood radius (Euclidean, inclusive); required, by name.
+        max_edges: refuse graphs with more directed edges than this.
+    """
+    prepare = _prepare_neighbors(delta, max_edges)
+    return (yield from _fit_neighbors(X, k, init, max_iter, seed, _rmcm, prepare))
+
+
+def apply_rmcm(
+    X: ArrayLike, centers: ArrayLike, *, delta: float, max_edges: int = 10_000_000
+) -> Steps:
+    """The rough memberships of X for the fixed ``centers`` (``ubukit.apply.rmcm``).
+
+    The neighborhoods are those within X, so the memberships of a point
+    depend on the points given with it: X given whole and X given in parts
+    differ, and a point given alone gets the hard assignment of k-means.
+    """
+    prepare = _prepare_neighbors(delta, max_edges)
+    return (yield from _applied(X, centers, _rmcm, prepare))
+
+
+def rmcm2(
+    X: ArrayLike,
+    k: int,
+    *,
+    delta: float,
+    init: Init = "k-means++",
+    max_iter: int | None = 300,
+    max_edges: int = 10_000_000,
+    seed: int | None = None,
+) -> Steps:
+    """Objective function-based rough membership c-means (RMCM2).
+
+    Each point votes for the center minimizing the weighted squared distances
+    of all points whose neighborhoods contain it. The vote from each of those
+    points has weight one over its neighborhood size. Memberships average the
+    winning indicators over the inclusive delta-neighborhood, as in RMCM.
+
+    Args:
+        delta: neighborhood radius (Euclidean, inclusive), required by name.
+        max_edges: refuse graphs with more directed edges than this.
+    """
+    prepare = _prepare_neighbors(delta, max_edges)
+    return (yield from _fit_neighbors(X, k, init, max_iter, seed, _rmcm2, prepare))
+
+
+def apply_rmcm2(
+    X: ArrayLike, centers: ArrayLike, *, delta: float, max_edges: int = 10_000_000
+) -> Steps:
+    """Assign X to fixed centers with RMCM2, using neighborhoods within X."""
+    prepare = _prepare_neighbors(delta, max_edges)
+    return (yield from _applied(X, centers, _rmcm2, prepare))
 
 
 def _fit_neighbors(
@@ -405,10 +438,8 @@ def _fit_neighbors(
     )
 
 
-def _neighborhood_rule(
-    delta: float, max_edges: int, *, upper: bool
-) -> tuple[Assign, Callable[..., Data]]:
-    """Share each point's mass among neighbors (RMCM) or their distinct clusters (RSCM)."""
+def _prepare_neighbors(delta: float, max_edges: int) -> Callable[..., Data]:
+    """Build the normalized graph once per data set, including replacement data."""
     delta = check_float(delta, "delta", 0.0)
     max_edges = check_int(max_edges, "max_edges", 1)
 
@@ -417,18 +448,34 @@ def _neighborhood_rule(
         P = _neighborhood(data.X, delta, max_edges)
         return _Neighbors(X=data.X, mean=data.mean, xx=data.xx, radius=data.radius, P=P)
 
-    def assign(data, D):
-        n = len(D)
-        H = sparse.csr_matrix((np.ones(n), D.argmin(axis=1), np.arange(n + 1)), shape=D.shape)
-        R = data.P @ H
-        if upper:
-            # All contributions are positive, so each stored entry represents
-            # one distinct cluster. Each point is its own neighbor.
-            counts = np.diff(R.indptr)
-            R.data[:] = np.repeat(1.0 / counts, counts)
-        return R.toarray(), None
+    return prepare
 
-    return assign, prepare
+
+def _votes(P: sparse.csr_matrix, labels: np.ndarray, k: int) -> sparse.csr_matrix:
+    """Average one-hot votes over the outgoing neighbors of each point."""
+    n = len(labels)
+    H = sparse.csr_matrix((np.ones(n), labels, np.arange(n + 1)), shape=(n, k))
+    return P @ H
+
+
+def _rscm(data, D):
+    R = _votes(data.P, D.argmin(axis=1), D.shape[1])
+    # Each positive entry represents one distinct cluster. Every row includes itself.
+    counts = np.diff(R.indptr)
+    R.data[:] = np.repeat(1.0 / counts, counts)
+    return R.toarray(), None
+
+
+def _rmcm(data, D):
+    return _votes(data.P, D.argmin(axis=1), D.shape[1]).toarray(), None
+
+
+def _rmcm2(data, D):
+    # J = <P H, D> = <H, P.T D>. A vote at j affects every i with P[i, j] > 0.
+    costs = data.P.T @ D
+    labels = costs.argmin(axis=1)
+    value = costs[np.arange(len(labels)), labels].sum()
+    return _votes(data.P, labels, D.shape[1]).toarray(), float(value)
 
 
 def _applied(
@@ -446,7 +493,7 @@ def _applied(
 
 @dataclass(frozen=True, slots=True, eq=False)
 class _Neighbors(Data):
-    """The data of rmcm and rscm with their row-normalized delta-neighborhood graph P."""
+    """The data with their row-normalized delta-neighborhood graph P."""
 
     P: sparse.csr_matrix
 

@@ -11,19 +11,20 @@ the end. ``steps.apply`` holds the generators of ``ubukit.apply``.
         draw(p.result())
 """
 
-from .._cluster import efcm, fcm, kmeans, rcm, rmcm, rscm
+from .._cluster import efcm, fcm, kmeans, rcm, rmcm, rmcm2, rscm
 from .._som import batch_som, som, som_olp, stvq
 from . import apply
 
-__all__ = [
+__all__ = [  # noqa: RUF022  # Rough methods follow publication order.
     "apply",
     "batch_som",
     "efcm",
     "fcm",
     "kmeans",
     "rcm",
-    "rmcm",
     "rscm",
+    "rmcm",
+    "rmcm2",
     "som",
     "som_olp",
     "stvq",
