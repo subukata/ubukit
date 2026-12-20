@@ -5,6 +5,18 @@ reason and what was rejected; the pull requests it names hold the
 measurements and the review history. Add an entry when a pull request makes
 or changes a design decision.
 
+## 2026-12-20 RMCM2 votes and neighborhood direction
+
+*Unreleased; planned for 0.5.0.*
+
+Expose `rmcm2` separately because it minimizes an objective while `rmcm`
+uses nearest-center votes. Retain the same meaning of `membership` and
+`labels` for both. Each vote affects the points that count it, so its cost
+uses the transpose of the row-normalized graph. Reusing the forward
+average would assume equal degrees even on an undirected radius graph.
+Evaluating the weighted squared distances directly gives the objective
+from the winning costs and avoids storing a second graph.
+
 ## 2026-12-20 Shared neighborhood and distance-rank scores
 
 *Unreleased; planned for 0.5.0.*

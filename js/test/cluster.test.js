@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { rmcm2Assignment } from '../src/cluster.js';
 import * as ub from '../src/index.js';
 import { X, nearestError } from './helpers.js';
 
@@ -10,8 +11,9 @@ for (const [name, fit] of [
   ['efcm', () => ub.efcm(X, 3, { seed: 0 })],
   ['rcm', () => ub.rcm(X, 3, { seed: 0 })],
   ['exrcm', () => ub.rcm(X, 3, { p: 2, beta: 0.3, seed: 0 })],
-  ['rmcm', () => ub.rmcm(X, 3, { delta: 0.5, seed: 0 })],
   ['rscm', () => ub.rscm(X, 3, { delta: 0.5, seed: 0 })],
+  ['rmcm', () => ub.rmcm(X, 3, { delta: 0.5, seed: 0 })],
+  ['rmcm2', () => ub.rmcm2(X, 3, { delta: 0.5, seed: 0 })],
 ]) {
   test(`${name} recovers the blobs`, () => {
     const r = fit();
@@ -81,6 +83,7 @@ test('history is the objective of the memberships', () => {
   const init = [[1, 1], [4, 1], [1, 4]];
   const D = X.map(x => init.map(v => (x[0] - v[0]) ** 2 + (x[1] - v[1]) ** 2));
   for (const [fit, options, term] of [
+    [ub.rmcm2, { delta: 0.8 }, (u, d) => u * d],
     [ub.fcm, { m: 1.5 }, (u, d) => u ** 1.5 * d],
     [ub.fcm, { m: 2 }, (u, d) => u * u * d],
     [ub.fcm, { m: 3 }, (u, d) => u ** 3 * d],
@@ -110,6 +113,33 @@ test('rscm weights each represented cluster once per point', () => {
   assert.equal(r.history.length, 0);
 });
 
+test('rmcm2 weights incoming costs by the degrees of their sources', () => {
+  // The undirected graph has degrees 2, 3, 3, 2. P D would change the vote at 2.
+  const r = ub.rmcm2([[0], [2], [3], [5]], 2, { init: [[0], [3]], delta: 2, maxIter: 1 });
+  assert.deepEqual(ub.toRows(r.membership), [[1, 0], [2/3, 1/3], [1/3, 2/3], [0, 1]]);
+  assert.deepEqual(Array.from(r.labels), [0, 0, 1, 1]);
+  assert.ok(Math.abs(r.centers.data[0] - 7/6) < 1e-12 && Math.abs(r.centers.data[1] - 23/6) < 1e-12);
+  assert.equal(r.history.length, 1);
+  assert.ok(Math.abs(r.history[0] - 10) < 1e-12);
+  assert.equal(r.stopReason, 'limit');
+});
+
+test('rmcm2 sends costs and gathers votes on directed edges', () => {
+  // Self plus one nearest neighbor on [0, 1, 3, 6], centers [0, 2].
+  const graph = { offsets: Int32Array.of(0, 2, 4, 6, 8), neighbors: Int32Array.of(0, 1, 1, 0, 2, 1, 3, 2) };
+  const D = ub.matrix([[0, 4], [1, 1], [9, 1], [36, 16]]);
+  const { U, value } = rmcm2Assignment({ graph }, D);
+  assert.deepEqual(ub.toRows(U), [[0.5, 0.5], [0.5, 0.5], [0, 1], [0, 1]]);
+  assert.equal(value, 20);
+});
+
+test('rmcm2 sends tied costs to the first center and retains the empty center', () => {
+  const r = ub.rmcm2([[0], [2]], 2, { init: [[0], [2]], delta: 2 });
+  assert.deepEqual(ub.toRows(r.membership), [[1, 0], [1, 0]]);
+  assert.deepEqual(ub.toRows(r.centers), [[1], [2]]);
+  assert.deepEqual(Array.from(r.history), [4, 2]);
+});
+
 test('fewer distinct points than clusters', () => {
   // k-means++ must repeat a seed; its empty cell keeps it and the centers stay on the data
   // (efcm's soft weights, e^-20 from the other point, leave them about 1e-8 away).
@@ -118,8 +148,9 @@ test('fewer distinct points than clusters', () => {
     for (const [name, fit] of [
       ['kmeans', () => ub.kmeans(P, k, { seed: 0 })], ['fcm', () => ub.fcm(P, k, { seed: 0 })],
       ['efcm', () => ub.efcm(P, k, { seed: 0, tau: 0.1 })], ['rcm', () => ub.rcm(P, k, { seed: 0 })],
-      ['rmcm', () => ub.rmcm(P, k, { delta: 0.5, seed: 0 })],
       ['rscm', () => ub.rscm(P, k, { delta: 0.5, seed: 0 })],
+      ['rmcm', () => ub.rmcm(P, k, { delta: 0.5, seed: 0 })],
+      ['rmcm2', () => ub.rmcm2(P, k, { delta: 0.5, seed: 0 })],
     ]) {
       const r = fit();
       for (const c of ub.toRows(r.centers)) assert.ok(Math.min(Math.hypot(c[0], c[1]), Math.hypot(c[0] - 1, c[1] - 1)) < 1e-6, `${name} k=${k}: ${c}`);
@@ -129,7 +160,10 @@ test('fewer distinct points than clusters', () => {
 });
 
 test('objective never increases', () => {
-  for (const r of [ub.kmeans(X, 4, { seed: 1 }), ub.fcm(X, 4, { m: 1.7, seed: 1 }), ub.efcm(X, 4, { tau: 0.5, seed: 1 })]) {
+  for (const r of [
+    ub.kmeans(X, 4, { seed: 1 }), ub.fcm(X, 4, { m: 1.7, seed: 1 }), ub.efcm(X, 4, { tau: 0.5, seed: 1 }),
+    ub.rmcm2(X, 4, { delta: 0.8, seed: 1 }),
+  ]) {
     for (let t = 1; t < r.history.length; t++) assert.ok(r.history[t] <= r.history[t - 1] * (1 + 1e-12));
   }
 });

@@ -57,7 +57,7 @@ without them, as the first does. Rows that are other points, such as
 batches of equal size, must therefore not be sent to `som_olp`, whose next
 iteration would give them the latent positions of the old points. What
 belongs to the old data only, such as Hamerly's bounds or the neighborhood
-graph of `rmcm` and `rscm`, is built again. The run then ends when the
+graph of `rscm`, `rmcm` and `rmcm2`, is built again. The run ends when the
 tolerance holds and no new data arrive, or after `max_iter` iterations
 (`None` in Python and `Infinity` in JavaScript for no limit). For maps that
 follow moving data, a constant neighborhood width (`sigma = sigma_end`)
@@ -83,8 +83,9 @@ where they are, and coincident prototypes stay together.
 | `fcm` | $u_{ic} \propto d_{ic}^{-2/(m-1)}$ | $u^m$ |
 | `efcm` | $u_{ic} \propto \exp(-d_{ic}^2/\tau)$ | $u$ |
 | `rcm` | $u_{ic} = \mathbf{1}[c \in A_i] / \lvert A_i \rvert$ | $u$ |
-| `rmcm` | $R = P H$ | $u$ |
-| `rscm` | $u_{ic} \propto \mathbf{1}[R_{ic} > 0]$ within each row | $u$ |
+| `rscm` | $u_{ic} \propto \mathbf{1}[(P H)_{ic} > 0]$ within each row | $u$ |
+| `rmcm` | $U = P H$ from nearest-center votes | $u$ |
+| `rmcm2` | $U = P H$ from votes minimizing $P^\top D$ row by row | $u$ |
 | `batch_som` | $u_{ij} = h_t(\mathrm{bmu}_i, j)$ | $u$ |
 | `stvq` | $p_{ij} \propto \exp(-\sum_k h_{jk} d_{ik}^2/\lambda)$ | $(P H)_{ij}$ |
 | `som_olp` | $p_{ij} \propto \exp\!\big(-(d_{ij}^2 + \gamma \lVert v_i - r_j \rVert^2)/\lambda\big)$ | $p$ |
@@ -174,37 +175,71 @@ $p = 1$ is RCM; other $p$ give ExRCM. $\alpha \ge 1$ and $\beta \ge 0$ widen the
 upper approximation; $\alpha = 1, \beta = 0$ is k-means. The radius is computed
 in scaled form to avoid overflow and underflow of the powers.
 
-## Rough membership c-means (`rmcm`)
-
-$P$ is the row-normalized adjacency of $\lVert x_i - x_j \rVert \le \delta$
-(self included) and $H$ the one-hot nearest-center assignment; memberships are
-$R = P H$, the fraction of each point's neighborhood assigned to each cluster.
-`max_edges` bounds the number of directed edges, self loops included: a
-graph with more raises an error, which Python finds by counting them before
-it builds the graph and JavaScript by stopping when the count passes the
-bound.
-
 ## Rough set c-means (`rscm`)
 
 *Unreleased; planned for 0.5.0.*
 
-This is πRSCM with normalized upper approximations
-([Ubukata et al., 2018, Algorithm 5](https://doi.org/10.20965/jaciii.2018.p0956)).
-It uses the same neighborhood radius `delta`, edge limit `max_edges` and
-rough memberships $R = P H$ as `rmcm`. At each iteration, a point belongs
-to the upper approximation of every cluster represented in its neighborhood.
+This is πRSCM ([Ubukata et al., 2018, Algorithm 5](https://doi.org/10.20965/jaciii.2018.p0956)).
+Each point votes for its nearest center. Let $H$ be the one-hot matrix
+of these votes and $P$ the row-normalized neighborhood matrix,
 
 $$
-A_{ic} = \mathbf{1}[R_{ic} > 0], \qquad
-u_{ic} = \frac{A_{ic}}{\sum_j A_{ij}}, \qquad
+N_i = \{j : \lVert x_i - x_j \rVert \le \delta\}, \qquad
+P_{ij} = \mathbf{1}[j \in N_i] / |N_i|.
+$$
+
+Every point counts itself. `max_edges` bounds the total number of directed
+edges, including self loops. Python counts the edges before building the
+graph and JavaScript stops when the count exceeds the bound.
+
+A point belongs to the upper approximation of each cluster represented
+in its neighborhood. Its weight is shared equally among these clusters,
+
+$$
+A_{ic} = \mathbf{1}[(P H)_{ic} > 0], \qquad
+u_{ic} = \frac{A_{ic}}{\sum_j A_{ij}}.
+$$
+
+For example, fractions $(3/4, 1/4, 0)$ give memberships $(1/2, 1/2, 0)$.
+
+## Rough membership c-means (`rmcm`)
+
+[RMCM](https://doi.org/10.20965/jaciii.2018.p0956) uses the same $P$ and
+nearest-center votes $H$. Its memberships $U = P H$ are the fractions
+themselves, so the example above gives $(3/4, 1/4, 0)$.
+
+## Objective function-based rough membership c-means (`rmcm2`)
+
+*Unreleased; planned for 0.5.0.*
+
+[RMCM2](https://doi.org/10.1016/j.ins.2020.10.037) chooses the one-hot
+votes $H$ to minimize the objective for fixed centers. With
+$D_{ic} = \lVert x_i - v_c \rVert^2$ and $U = P H$,
+
+$$
+J(H,V) = \sum_{i,c} U_{ic} D_{ic}
+       = \sum_{j,c} H_{jc} \underbrace{\sum_i P_{ij}D_{ic}}_{(P^\top D)_{jc}}.
+$$
+
+Point $j$ votes for the smallest entry in row $j$ of $P^\top D$, breaking
+ties by lowest cluster index. The sum of these minima gives `history` at
+that assignment. Each point $i$ averages the votes **it counts** using
+row $i$ of $P$, so the two products use opposite directions. Even with a
+symmetric radius relation, $P_{ij}$ and $P_{ji}$ differ when neighborhood
+sizes differ. For a directed relation the reverse edge can be absent.
+The public methods construct radius neighborhoods.
+
+For all three neighborhood methods, `membership` holds $U$ and `labels`
+selects the largest entry of each row, breaking ties by lowest index.
+These labels can differ from the intermediate votes. The centers are
+
+$$
 v_c = \frac{\sum_i u_{ic} x_i}{\sum_i u_{ic}}.
 $$
 
-Every neighborhood includes its own point, so each row has at least one
-positive entry. For example, $(3/4, 1/4, 0)$ becomes $(1/2, 1/2, 0)$.
-The result holds these normalized shares in `membership`. The label is the
-lowest index with a positive share. An empty cluster keeps its center.
-As in `rmcm`, the run ends when the centers stop moving or at `max_iter`.
+An empty cluster keeps its previous center. The run stops when centers
+no longer move or at `max_iter`. For RMCM2 each assignment and each center
+update minimizes $J$ in its own variables.
 
 ## Self-organizing maps
 
@@ -298,14 +333,14 @@ kept exactly as given (they are never shifted to the data's centering and
 back). The parameters that define the
 assignment (`m`, `tau`, `alpha`, `beta`, `p`, `delta`, `sigma`, `lam`, `gamma`) have
 no defaults, since only the trained ones are right; those that control its
-computation (`max_iter` and `tol` for `som_olp`, `max_edges` for `rmcm`
-and `rscm`) keep theirs. k-means takes the nearest prototype, `fcm`, `efcm`
+computation (`max_iter` and `tol` for `som_olp`, `max_edges` for `rscm`,
+`rmcm` and `rmcm2`) keep theirs. k-means takes the nearest prototype, `fcm`, `efcm`
 and `rcm` their memberships of the distances, `som` and `batch_som` the
 best-matching unit. `stvq` computes $P$ once with the trained `sigma` and
 `lam` and takes the same `continuous` option as in fitting.
 One assignment ends the run (`stop_reason` `"schedule"`).
-The result's `history` holds the objective and is empty for `rcm`, `rmcm`,
-`rscm`, `som` and `batch_som`. Both `rmcm` and `rscm` build the neighborhood
+The result's `history` holds the objective and is empty for `rcm`, `rscm`,
+`rmcm`, `som` and `batch_som`. `rscm`, `rmcm` and `rmcm2` build the neighborhood
 graph of the data given, so a point's memberships depend on the points
 given with it.
 `som_olp` iterates its memberships with $W$ fixed, from the distances alone,

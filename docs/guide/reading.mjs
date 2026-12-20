@@ -26,17 +26,23 @@ const notes = {
     'Aᵢ = { j ∣ dᵢⱼ ≤ α minₖ dᵢₖ } &nbsp; · &nbsp; uᵢⱼ = 1 / |Aᵢ| for j ∈ Aᵢ',
     'Increase α above 1 and look for wider regions of shared membership at the edges of the clusters.',
   ],
+  rscm: [
+    'Distinct neighbor labels',
+    'Rough set c-means (πRSCM) labels each point by its nearest center. A point belongs to the upper approximation of every cluster represented within radius δ. Each of these clusters gets an equal share.',
+    'Aᵢ = { labels within δ of point i } &nbsp; · &nbsp; uᵢⱼ = 1 / |Aᵢ| for j ∈ Aᵢ',
+    'With a three-to-one split the two clusters each get 50%. Compare with RMCM at the same radius. The lowest index wins a label tie.',
+  ],
   rmcm: [
     'Neighbor counts',
     'Rough membership c-means labels each point by its nearest center, then counts the labels within radius δ, including the point itself. The fraction for each label is the weight in the center update.',
     'uᵢⱼ = number of neighbors labeled j / number of neighbors',
     'Three neighbors in one cluster and one in another give memberships of 75% and 25%. Change δ to vary the vote.',
   ],
-  rscm: [
-    'Distinct neighbor labels',
-    'Rough set c-means (πRSCM) starts with the neighborhood fractions R from RMCM. Every positive entry puts the point in the upper approximation of that cluster. The point then votes equally for each represented cluster.',
-    'Aᵢ = { j ∣ Rᵢⱼ &gt; 0 } &nbsp; · &nbsp; uᵢⱼ = 1 / |Aᵢ| for j ∈ Aᵢ',
-    'With a three-to-one split the two clusters each get 50%. Compare with RMCM at the same radius. The lowest index wins a label tie.',
+  rmcm2: [
+    'Votes that minimize the objective',
+    'A vote at point j affects every point i whose neighborhood includes j. Each such point contributes its squared distance to each center divided by its neighborhood size. The center with the lowest total wins the vote. Each point then averages its neighbors’ votes.',
+    'D<sub>ic</sub> = ‖xᵢ − v<sub>c</sub>‖² &nbsp; · &nbsp; H = one-hot row minima of PᵀD &nbsp; · &nbsp; U = PH',
+    'Compare with RMCM at the same radius. Near dense and sparse regions, the winning vote can differ from the nearest center. P gives equal weight to each neighbor in a row.',
   ],
   som: [
     'One point at a time',

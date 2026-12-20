@@ -1,19 +1,24 @@
+from itertools import product
+
 import numpy as np
 import pytest
 from conftest import match_centers
+from scipy.sparse import csr_matrix
 from scipy.spatial.distance import cdist
 from scipy.special import xlogy
 from sklearn.cluster import KMeans
 
 import ubukit as ub
+from ubukit import _cluster
 
 SOFT = [
     (ub.fcm, {}),
     (ub.efcm, {}),
     (ub.rcm, {}),
     (ub.rcm, {"p": 2.0, "beta": 0.3}),
-    (ub.rmcm, {"delta": 0.5}),
     (ub.rscm, {"delta": 0.5}),
+    (ub.rmcm, {"delta": 0.5}),
+    (ub.rmcm2, {"delta": 0.5}),
 ]
 
 
@@ -91,7 +96,8 @@ def test_kmeans_matches_sklearn():
 
 
 @pytest.mark.parametrize(
-    ("method", "options"), [(ub.kmeans, {}), (ub.fcm, {"m": 1.7}), (ub.efcm, {"tau": 0.5})]
+    ("method", "options"),
+    [(ub.kmeans, {}), (ub.fcm, {"m": 1.7}), (ub.efcm, {"tau": 0.5}), (ub.rmcm2, {"delta": 0.8})],
 )
 def test_objective_never_increases(blobs, method, options):
     X, _ = blobs
@@ -103,6 +109,7 @@ def test_objective_never_increases(blobs, method, options):
 @pytest.mark.parametrize(
     ("method", "options", "criterion"),
     [
+        (ub.rmcm2, {"delta": 0.8}, lambda U, D: np.sum(U * D)),
         (ub.fcm, {"m": 1.5}, lambda U, D: np.sum(U**1.5 * D)),
         (ub.fcm, {"m": 2.0}, lambda U, D: np.sum(U**2 * D)),
         (ub.fcm, {"m": 3.0}, lambda U, D: np.sum(U**3 * D)),
@@ -189,7 +196,43 @@ def test_rscm_weights_each_represented_cluster_once_per_point():
     assert not len(r.history)
 
 
-@pytest.mark.parametrize("method", [ub.rmcm, ub.rscm])
+def test_rmcm2_normalizes_each_source_before_transposing():
+    # Symmetric adjacency, degrees 2, 3, 3, 2. At x=2 the incoming costs are
+    # 13/3 and 29/6. Averaging the outgoing distances would choose center 1.
+    X, V = [[0], [2], [3], [5]], [[0], [3]]
+    r = ub.rmcm2(X, 2, init=V, delta=2, max_iter=1)
+    np.testing.assert_allclose(r.membership, [[1, 0], [2 / 3, 1 / 3], [1 / 3, 2 / 3], [0, 1]])
+    np.testing.assert_array_equal(r.labels, [0, 0, 1, 1])
+    np.testing.assert_allclose(r.centers, [[7 / 6], [23 / 6]])
+    np.testing.assert_allclose(r.history, [10])
+    assert r.stop_reason == "limit"
+
+
+def test_rmcm2_directed_neighbors_minimize_the_objective(monkeypatch):
+    # Self and the single nearest other point. The last two edges have no reverse.
+    X, V = np.array([[0.0], [1.0], [3.0], [6.0]]), np.array([[0.0], [2.0]])
+    N = np.array([[0, 1], [1, 0], [2, 1], [3, 2]])
+    P = np.eye(4)[N].mean(axis=1)
+    monkeypatch.setattr(_cluster, "_neighborhood", lambda *_: csr_matrix(P))
+    r = ub.apply.rmcm2(X, V, delta=1)
+    # Exhaust all hard partitions directly, without a transposed matrix product.
+    D = cdist(X, V, "sqeuclidean")
+    candidates = [np.eye(2)[list(h)][N].mean(axis=1) for h in product(range(2), repeat=4)]
+    best = min(candidates, key=lambda U: (U * D).sum())
+    np.testing.assert_array_equal(r.membership, best)
+    np.testing.assert_array_equal(r.labels, [0, 0, 1, 1])
+    np.testing.assert_allclose(r.history, [(best * D).sum()])
+    assert r.history[0] == 20
+
+
+def test_rmcm2_cost_tie_keeps_the_empty_center():
+    r = ub.rmcm2([[0], [2]], 2, init=[[0], [2]], delta=2)
+    np.testing.assert_array_equal(r.membership, [[1, 0], [1, 0]])
+    np.testing.assert_array_equal(r.centers, [[1], [2]])
+    np.testing.assert_array_equal(r.history, [4, 2])
+
+
+@pytest.mark.parametrize("method", [ub.rscm, ub.rmcm, ub.rmcm2])
 def test_zero_radius_is_kmeans(blobs, method):
     X, _ = blobs
     init = np.array([[1.0, 1.0], [4.0, 1.0], [1.0, 4.0]])
@@ -198,7 +241,7 @@ def test_zero_radius_is_kmeans(blobs, method):
     )
 
 
-@pytest.mark.parametrize("method", [ub.rmcm, ub.rscm])
+@pytest.mark.parametrize("method", [ub.rscm, ub.rmcm, ub.rmcm2])
 def test_refuses_dense_graphs(blobs, method):
     X, _ = blobs
     with pytest.raises(ValueError, match="max_edges"):
@@ -275,8 +318,9 @@ def test_fewer_distinct_points_than_clusters(k):
         (ub.fcm, {}),
         (ub.efcm, {"tau": 0.1}),
         (ub.rcm, {}),
-        (ub.rmcm, {"delta": 0.5}),
         (ub.rscm, {"delta": 0.5}),
+        (ub.rmcm, {"delta": 0.5}),
+        (ub.rmcm2, {"delta": 0.5}),
     ]
     with np.errstate(divide="raise", invalid="raise", over="raise"):
         for method, options in methods:
@@ -318,13 +362,15 @@ def test_collapse_to_the_mean_follows_the_thresholds():
         (lambda X: ub.fcm(X, 3, m=1.0), "m"),
         (lambda X: ub.efcm(X, 3, tau=0), "tau"),
         (lambda X: ub.rcm(X, 3, alpha=0.9), "alpha"),
-        (lambda X: ub.rmcm(X, 3, delta=-1.0), "delta"),
         (lambda X: ub.rscm(X, 3, delta=-1.0), "delta"),
+        (lambda X: ub.rmcm(X, 3, delta=-1.0), "delta"),
+        (lambda X: ub.rmcm2(X, 3, delta=-1.0), "delta"),
         (lambda X: ub.kmeans(np.where(X > 4, np.nan, X), 3), "finite"),
         (lambda X: ub.kmeans(X * 1e200, 3), "scale"),
         (lambda X: ub.kmeans(X * 1e-170, 3), "scale"),
-        (lambda X: ub.rmcm(X, 3, delta=0.0, max_edges=10), "max_edges"),
         (lambda X: ub.rscm(X, 3, delta=0.0, max_edges=10), "max_edges"),
+        (lambda X: ub.rmcm(X, 3, delta=0.0, max_edges=10), "max_edges"),
+        (lambda X: ub.rmcm2(X, 3, delta=0.0, max_edges=10), "max_edges"),
         (lambda X: ub.kmeans(X[:, 0], 3), "2-D"),
         (lambda X: ub.kmeans(X, True), "k"),
     ],

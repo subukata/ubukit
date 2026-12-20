@@ -9,7 +9,7 @@ and TPE search, for Python and JavaScript.
 
 | | |
 |---|---|
-| Clustering | k-means, fuzzy c-means (FCM), entropy-regularized FCM, rough c-means (RCM/ExRCM), rough membership c-means (RMCM), rough set c-means (πRSCM, `rscm`) |
+| Clustering | k-means, fuzzy c-means (FCM), entropy-regularized FCM, rough c-means (RCM/ExRCM), rough set c-means (πRSCM), rough membership c-means (RMCM), objective function-based RMCM (RMCM2) |
 | Maps | online SOM, batch SOM, soft topographic vector quantization (STVQ), SOM with optimized latent positions (SOM-OLP) |
 | Metrics | ARI, AMI, trustworthiness, continuity, k-NN recall, LCMC, distance and class-centroid Spearman correlations, DEMaP |
 | Search | multivariate Tree-structured Parzen Estimator |

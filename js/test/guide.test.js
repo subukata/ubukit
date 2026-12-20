@@ -4,6 +4,14 @@ import * as ub from '../src/index.js';
 import { count, extent, field, fit, frame, limit, methods, sample, shares, votes } from '../../docs/guide/experiment.mjs';
 import { example } from '../../docs/guide/reading.mjs';
 
+test('the guide lists rough methods in publication order', () => {
+  const order = ['rcm', 'rscm', 'rmcm', 'rmcm2'];
+  assert.deepEqual(methods.map(m => m.id).filter(id => order.includes(id)), order);
+  for (const group of [ub.steps, ub.apply, ub.steps.apply]) {
+    assert.deepEqual(Object.keys(group).filter(id => order.includes(id)), order);
+  }
+});
+
 test('the guide uses reproducible data within its visible bounds', () => {
   for (const name of ['blobs', 'moons', 'rings', 'streaks']) {
     const points = sample(name, 12);

@@ -270,6 +270,27 @@ function rough(alpha, beta, p) {
 }
 
 /**
+ * Rough set c-means with normalized upper approximations (πRSCM). Each point shares unit
+ * membership equally among the clusters represented in its inclusive delta-neighborhood.
+ * These shares weight the center update. Tied labels go to the lowest index.
+ * @param {MatrixLike} X @param {number} k @param {Common & NeighborhoodOptions} options
+ * @returns {Generator<Progress, Result, MatrixLike | undefined>}
+ */
+export function* rscm(X, k, options) {
+  return yield* fitNeighbors(X, k, options, rscmAssignment);
+}
+
+/**
+ * Normalized upper approximations for fixed centers (apply.rscm). Neighborhoods are built
+ * within X, so a point given alone gets the nearest-center assignment.
+ * @param {MatrixLike} X @param {MatrixLike} centers @param {NeighborhoodOptions} options
+ * @returns {Generator<Progress, Result, MatrixLike | undefined>}
+ */
+export function* applyRscm(X, centers, options) {
+  return yield* applyNeighbors(X, centers, options, rscmAssignment);
+}
+
+/**
  * Rough membership c-means: R = P H with P the row-normalized
  * delta-neighborhood graph (self included) and H the nearest-center one-hot.
  * delta, the neighborhood radius, is a required option.
@@ -277,7 +298,7 @@ function rough(alpha, beta, p) {
  * @returns {Generator<Progress, Result, MatrixLike | undefined>}
  */
 export function* rmcm(X, k, options) {
-  return yield* fitNeighbors(X, k, options, neighborShares);
+  return yield* fitNeighbors(X, k, options, rmcmAssignment);
 }
 
 /**
@@ -288,62 +309,87 @@ export function* rmcm(X, k, options) {
  * @returns {Generator<Progress, Result, MatrixLike | undefined>}
  */
 export function* applyRmcm(X, centers, options) {
-  return yield* applyNeighbors(X, centers, options, neighborShares);
+  return yield* applyNeighbors(X, centers, options, rmcmAssignment);
 }
 
 /**
- * Rough set c-means with normalized upper approximations (πRSCM). Each point shares unit
- * membership equally among the clusters represented in its inclusive delta-neighborhood.
- * These shares weight the center update. Tied labels go to the lowest index.
+ * Objective function-based rough membership c-means (RMCM2). Each point votes for the center
+ * minimizing the sum of squared distances from points whose neighborhoods contain it, weighted
+ * by their inverse neighborhood sizes. Memberships average the votes within radius delta.
  * @param {MatrixLike} X @param {number} k @param {Common & NeighborhoodOptions} options
  * @returns {Generator<Progress, Result, MatrixLike | undefined>}
  */
-export function* rscm(X, k, options) {
-  return yield* fitNeighbors(X, k, options, upperShares);
+export function* rmcm2(X, k, options) {
+  return yield* fitNeighbors(X, k, options, rmcm2Assignment);
 }
 
 /**
- * Normalized upper approximations for fixed centers (apply.rscm). Neighborhoods are built
- * within X, so a point given alone gets the nearest-center assignment.
+ * Assign X to fixed centers with RMCM2, using neighborhoods within X.
  * @param {MatrixLike} X @param {MatrixLike} centers @param {NeighborhoodOptions} options
  * @returns {Generator<Progress, Result, MatrixLike | undefined>}
  */
-export function* applyRscm(X, centers, options) {
-  return yield* applyNeighbors(X, centers, options, upperShares);
+export function* applyRmcm2(X, centers, options) {
+  return yield* applyNeighbors(X, centers, options, rmcm2Assignment);
 }
 
-function fitNeighbors(X, k, options, share) {
+function fitNeighbors(X, k, options, assign) {
   const { delta, init = 'k-means++', maxIter = 300, maxEdges = 10_000_000, seed, ...unknown } = named(options);
   rejectUnknown(unknown);
-  const { assign, prepare } = neighborhoodRule(delta, maxEdges, share);
+  const prepare = prepareNeighbors(delta, maxEdges);
   checkMaxIter(maxIter);
   const { data, V } = start(X, k, init, seed, prepare);
   return iterate(data, V, lloyd({ assign }), { stopping: tolerance(0, maxIter), view: soft, prepare });
 }
 
-function applyNeighbors(X, centers, options, share) {
+function applyNeighbors(X, centers, options, assign) {
   const { delta, maxEdges = 10_000_000, ...unknown } = named(options);
   rejectUnknown(unknown);
-  const { assign, prepare } = neighborhoodRule(delta, maxEdges, share);
+  const prepare = prepareNeighbors(delta, maxEdges);
   return applied(X, centers, assign, prepare);
 }
 
-/** Share each point's mass among neighbors (RMCM) or their distinct clusters (RSCM). */
-function neighborhoodRule(delta, maxEdges, share) {
+/** Build the graph once per data set, including replacement data. */
+function prepareNeighbors(delta, maxEdges) {
   checkNumber(delta, 'delta', 0);
   checkInt(maxEdges, 'maxEdges', 1);
-  return {
-    // The data with their neighborhood graph, built again for new data.
-    prepare: (rows, nFeatures) => {
-      const d = asData(rows, nFeatures);
-      return { ...d, graph: neighborhood(d.X, delta, maxEdges) };
-    },
-    assign: ({ graph }, D) => {
-      const labels = argminRows(D), n = labels.length, k = D.cols, U = new Float64Array(n * k);
-      for (let i = 0; i < n; i++) share(U, i, k, graph, labels);
-      return { U: { data: U, rows: n, cols: k }, value: null };
-    },
+  return (rows, nFeatures) => {
+    const d = asData(rows, nFeatures);
+    return { ...d, graph: neighborhood(d.X, delta, maxEdges) };
   };
+}
+
+function votes(graph, labels, k, share) {
+  const n = labels.length, data = new Float64Array(n * k);
+  for (let i = 0; i < n; i++) share(data, i, k, graph, labels);
+  return { data, rows: n, cols: k };
+}
+
+function rscmAssignment({ graph }, D) {
+  return { U: votes(graph, argminRows(D), D.cols, upperShares), value: null };
+}
+
+function rmcmAssignment({ graph }, D) {
+  return { U: votes(graph, argminRows(D), D.cols, neighborShares), value: null };
+}
+
+// Internal assignment, also tested on a directed graph. Only the fitting and
+// application generators are exposed through the package entry point.
+export function rmcm2Assignment({ graph }, D) {
+  const { offsets, neighbors } = graph, { rows: n, cols: k, data } = D;
+  const costs = new Float64Array(n * k);
+  // P^T D: send row i to every j it lists, with the weight of row i.
+  for (let i = 0; i < n; i++) {
+    const end = offsets[i + 1], weight = 1 / (end - offsets[i]);
+    for (let e = offsets[i]; e < end; e++) {
+      const dest = neighbors[e] * k;
+      for (let c = 0; c < k; c++) costs[dest + c] += weight * data[i * k + c];
+    }
+  }
+  const labels = argminRows({ data: costs, rows: n, cols: k });
+  let value = 0;
+  for (let j = 0; j < n; j++) value += costs[j * k + labels[j]];
+  // P H: gather the winning votes back along the same edges.
+  return { U: votes(graph, labels, k, neighborShares), value };
 }
 
 function neighborShares(U, i, k, { offsets, neighbors }, labels) {

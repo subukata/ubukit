@@ -35,8 +35,9 @@ kmeans = _stepwise(steps.kmeans)
 fcm = _stepwise(steps.fcm)
 efcm = _stepwise(steps.efcm)
 rcm = _stepwise(steps.rcm)
-rmcm = _stepwise(steps.rmcm)
 rscm = _stepwise(steps.rscm)
+rmcm = _stepwise(steps.rmcm)
+rmcm2 = _stepwise(steps.rmcm2)
 som = _stepwise(steps.som)
 batch_som = _stepwise(steps.batch_som)
 som_olp = _stepwise(steps.som_olp)
@@ -44,7 +45,7 @@ stvq = _stepwise(steps.stvq)
 
 __version__ = "0.4.0"
 
-__all__ = [
+__all__ = [  # noqa: RUF022  # Rough methods follow publication order.
     "TPE",
     "Neighborhood",
     "Progress",
@@ -69,8 +70,9 @@ __all__ = [
     "minimize",
     "neighborhood_scores",
     "rcm",
-    "rmcm",
     "rscm",
+    "rmcm",
+    "rmcm2",
     "som",
     "som_olp",
     "steps",
