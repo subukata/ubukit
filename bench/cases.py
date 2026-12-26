@@ -150,6 +150,8 @@ CASES = [
     # A search's pattern: one Neighborhood of X scores 5 embeddings, both metrics at 3 k.
     Case("neighborhood reuse", "neighborhood_reuse", "embed", ("X", "Y", 5), quality=("value",)),
     # Trained prototypes applied to new data: the dataset's centers, fixed.
+    Case("kmeans apply", "apply.kmeans", "blobs", ("X", "init"), quality=("ari",)),
+    Case("kmeans apply D=784", "apply.kmeans", "latent784", ("X", "init"), quality=("ari",)),
     Case("batch_som apply 64x64", "apply.batch_som", "large_map", ("X", "units", (64, 64))),
     Case("fcm apply", "apply.fcm", "blobs", ("X", "init"), {"m": 2.0}, ("ari",)),
     Case(

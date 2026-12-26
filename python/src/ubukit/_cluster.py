@@ -148,7 +148,16 @@ def apply_kmeans(X: ArrayLike, centers: ArrayLike) -> Steps:
 
     def step(data, V, _, t):
         labels = nearest(data.X, V, data.xx)
-        return V, labels, float(sq_norms(data.X - V[labels]).sum())
+        # Direct residuals keep the objective accurate near a center. Bound
+        # the gather by feature count and keep the original row reduction.
+        block = max(1, 2**16 // V.shape[1])
+        squared = np.empty(len(labels))
+        for offset in range(0, len(labels), block):
+            rows = slice(offset, offset + block)
+            diff = V[labels[rows]]
+            np.subtract(data.X[rows], diff, out=diff)
+            squared[rows] = sq_norms(diff)
+        return V, labels, float(squared.sum())
 
     def view(loop):
         return fitted(loop, loop.state.copy())

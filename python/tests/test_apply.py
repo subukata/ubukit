@@ -1,6 +1,7 @@
 """ubukit.apply: trained prototypes applied to new data, the prototypes fixed."""
 
 import pickle
+import tracemalloc
 
 import numpy as np
 import pytest
@@ -64,6 +65,33 @@ def test_the_parameters_of_the_model_are_required(blobs, name, missing):
     for function in (getattr(ub.apply, name), getattr(ub.steps.apply, name)):
         with pytest.raises(TypeError, match=f"'{missing}'"):
             function(X, CENTERS, **options)
+
+
+def test_kmeans_applied_keeps_the_direct_residual_across_blocks():
+    # A tie, a short final block and a residual too small for the Gram identity.
+    rng = np.random.default_rng(12)
+    centers = rng.normal(size=(64, 129))
+    centers[1] = centers[0]
+    X = centers[np.arange(1031) % len(centers)] + rng.normal(scale=1e-10, size=(1031, 129))
+    result = ub.apply.kmeans(X, centers)
+    labels = cdist(X, centers, "sqeuclidean").argmin(axis=1)
+    np.testing.assert_array_equal(result.labels, labels)
+    mean = X.mean(axis=0)
+    residual = (X - mean) - (centers - mean)[labels]
+    expected = np.einsum("ij,ij->i", residual, residual).sum()
+    assert result.history[0] == expected > 0
+
+
+def test_applied_kmeans_bounds_the_space_for_residuals():
+    X = np.random.default_rng(0).normal(size=(2048, 512))
+    tracemalloc.start()
+    try:
+        ub.apply.kmeans(X, X[:10])
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    # One centered copy is necessary. A second full gather would exceed this.
+    assert peak < 2 * X.nbytes
 
 
 def test_the_centers_stay_exactly_as_given():
