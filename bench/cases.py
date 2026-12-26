@@ -150,6 +150,7 @@ CASES = [
     # A search's pattern: one Neighborhood of X scores 5 embeddings, both metrics at 3 k.
     Case("neighborhood reuse", "neighborhood_reuse", "embed", ("X", "Y", 5), quality=("value",)),
     # Trained prototypes applied to new data: the dataset's centers, fixed.
+    Case("batch_som apply 64x64", "apply.batch_som", "large_map", ("X", "units", (64, 64))),
     Case("fcm apply", "apply.fcm", "blobs", ("X", "init"), {"m": 2.0}, ("ari",)),
     Case(
         "stvq apply",
@@ -264,6 +265,10 @@ def _labels(n, rng):
 
 # name: (size at factor 1, generator)
 DATA = {
+    "large_map": (
+        512,
+        lambda n, rng: {"X": rng.normal(size=(n, 256)), "units": rng.normal(size=(4096, 256))},
+    ),
     "blobs": (20_000, _blobs),
     "overlap": (20_000, lambda n, rng: _blobs(n, rng, spread=1.0)),
     "noise": (20_000, _noise),

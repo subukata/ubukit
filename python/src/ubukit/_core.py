@@ -182,9 +182,16 @@ def sqdist(
     X: np.ndarray, C: np.ndarray, xx: np.ndarray | None = None, cc: np.ndarray | None = None
 ) -> np.ndarray:
     """Squared Euclidean distances (N, K) via the Gram identity, clipped at zero."""
-    D = X @ (-2.0 * C).T  # scaling C rather than the (N, K) result; doubling is exact
-    D += (sq_norms(X) if xx is None else xx)[:, None]
-    D += sq_norms(C) if cc is None else cc
+    xx = sq_norms(X) if xx is None else xx
+    cc = sq_norms(C) if cc is None else cc
+    return _gram(X, (-2.0 * C).T, xx, cc)
+
+
+def _gram(X: np.ndarray, scaled: np.ndarray, xx: np.ndarray, cc: np.ndarray) -> np.ndarray:
+    """Squared distances with the center term (-2 C).T prepared once for all blocks."""
+    D = X @ scaled
+    D += xx[:, None]
+    D += cc
     return np.maximum(D, 0.0, out=D)
 
 
@@ -196,11 +203,12 @@ def nearest(X: np.ndarray, C: np.ndarray, xx: np.ndarray | None = None) -> np.nd
     """
     xx = sq_norms(X) if xx is None else xx
     cc = sq_norms(C)
+    scaled = (-2.0 * C).T
     block = max(1, 2**15 // len(C))
     out = np.empty(len(X), np.intp)
     for start in range(0, len(X), block):
         rows = slice(start, start + block)
-        out[rows] = sqdist(X[rows], C, xx[rows], cc).argmin(axis=1)
+        out[rows] = _gram(X[rows], scaled, xx[rows], cc).argmin(axis=1)
     return out
 
 
