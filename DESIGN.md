@@ -162,10 +162,10 @@ How the principles are realized today. This section changes with the code.
 
 - **Engine:** `iterate(data, V, step, stopping, view, prepare, keep)`
   in `python/src/ubukit/_core.py` and `js/src/core.js`, a generator in both;
-  a step maps `(data, V, state, t)` to `(V, state, objective)`. The data are
-  an input of every step, never kept by it: rows sent into the generator
-  (`send` in Python, `next(X)` in JavaScript) are prepared by `prepare`
-  (centering and, for `rscm`, `rmcm` and `rmcm2`, the neighborhood graph). Prototypes
+  a step maps `(data, V, state, t)` to `(V, state, objective)`. The loop
+  passes the current data into every step. When new rows arrive through
+  `send` in Python or `next(X)` in JavaScript, `prepare` centers them and,
+  for `rscm`, `rmcm` and `rmcm2`, builds the neighborhood graph. Prototypes
   carry over, and state carries over only through the method's `keep`
   (SOM-OLP's memberships); other state is a cache of the old data. The
   standard step, `lloyd(assign, update)`, serves the fuzzy and rough
@@ -192,10 +192,14 @@ How the principles are realized today. This section changes with the code.
   the run would return had it stopped there (with the stop reason that
   holds there under the run's own settings); steps therefore never modify
   a state they have returned, and views copy the state they put in a
-  Result, so changing a Result leaves the run unchanged. Each fitting function is written once as
-  such a generator, in `_cluster` or `_som`: `steps` exposes the generators,
-  and the package entry point makes the plain functions that run them to
-  the end (`stepwise` in Python's `__init__.py`, `index.js` in JavaScript).
+  Result, so changing a Result leaves the run unchanged. A snapshot keeps
+  the centering mean and the method's state without retaining a neighborhood
+  graph. The hard maps keep their centered rows as state because the view
+  finds the winners of the updated prototypes. Each fitting function is
+  written once as a generator in `_cluster` or `_som`. `steps` exposes the
+  generators, and the package entry point makes the plain functions that
+  run them to the end (`stepwise` in Python's `__init__.py`, `index.js` in
+  JavaScript).
 - **Applications:** `apply` (and `steps.apply`) runs a method's assignment
   on new data with its prototypes fixed: the loop takes them as given
   (`fixed`), centers them afresh for each data set and copies them into

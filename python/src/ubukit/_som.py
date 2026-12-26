@@ -88,7 +88,7 @@ def som(
         steps = epochs * n
         order = rng.permutation(n) if shuffle else np.arange(n)
         if kernels:
-            return kernels.som_epoch(X, W, R, order, e * n, steps, s0, s1, lr, lr_end), None, None
+            return kernels.som_epoch(X, W, R, order, e * n, steps, s0, s1, lr, lr_end), data, None
         W = W.copy()
         # The grid differences are divided by s before squaring, as in
         # batch_som: a tiny width keeps h = 1 for the winner and sends the
@@ -102,7 +102,7 @@ def som(
                 g = (R - R[bmu]) / s
                 h = np.exp(-0.5 * np.einsum("ij,ij->i", g, g))
                 W += (eta * h)[:, None] * diff
-        return W, None, None
+        return W, data, None
 
     return (yield from iterate(data, W, epoch, stopping=Schedule(epochs), view=_map(R)))
 
@@ -138,7 +138,7 @@ def batch_som(
         out = W.copy()
         ok = den > 0
         out[ok] = num[ok] / den[ok, None]
-        return out, labels, None
+        return out, data, None
 
     return (yield from iterate(data, W, step, stopping=Schedule(epochs), view=_map(R)))
 
@@ -246,7 +246,7 @@ def apply_som(X: ArrayLike, centers: ArrayLike, grid: Grid) -> Steps:
     data, W, C = start_fixed(X, centers, len(R))
 
     def step(data, W, state, t):
-        return W, None, None  # the view finds the best-matching units
+        return W, data, None  # the view finds the best-matching units
 
     return (yield from iterate(data, W, step, stopping=Schedule(1), view=_map(R), fixed=C))
 
@@ -525,10 +525,10 @@ def _sigmas(sigma: float | None, sigma_end: float, R: np.ndarray) -> tuple[float
 
 
 def _map(R: np.ndarray) -> Callable[[Loop], Result]:
-    """The view of a map: the best-matching units of the prototypes reached."""
+    """Hard maps keep the rows as state to find the winners after the update."""
 
     def view(loop: Loop) -> Result:
-        labels = nearest(loop.data.X, loop.V, loop.data.xx)
+        labels = nearest(loop.state.X, loop.V, loop.state.xx)
         return fitted(loop, labels, embedding=R[labels], unit_coordinates=R.copy())
 
     return view

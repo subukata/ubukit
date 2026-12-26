@@ -401,9 +401,13 @@ class Progress:
 
 
 class Loop(NamedTuple):
-    """What the loop has reached; a method's ``view`` turns it into its Result."""
+    """A snapshot for ``view``. Only the mean is needed to restore the centers.
 
-    data: Data
+    The method's state supplies the remaining inputs to its view. Saving
+    progress therefore does not keep every data set and its graph alive.
+    """
+
+    mean: np.ndarray
     V: np.ndarray
     state: Any
     n_iter: int
@@ -421,7 +425,7 @@ def fitted(
 ) -> Result:
     """The Result of ``loop`` with the labels, memberships, embedding and unit
     coordinates of its method (arrays the view has made or copied for it)."""
-    centers = loop.V + loop.data.mean if loop.fixed is None else loop.fixed.copy()
+    centers = loop.V + loop.mean if loop.fixed is None else loop.fixed.copy()
     return Result(
         centers,
         labels,
@@ -565,7 +569,7 @@ def iterate(
         if value is not None:
             history.append(value)
         reason = reason_at(stopping, t, V, V_prev, state, state_prev, data.radius)
-        loop = Loop(data, V, state, t, reason, np.empty(0), fixed)
+        loop = Loop(data.mean, V, state, t, reason, np.empty(0), fixed)
         result = _result(view, loop, history)
         rows = yield Progress(t, result)
         if is_last(stopping, t):

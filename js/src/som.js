@@ -60,7 +60,7 @@ export function* som(X, grid = [10, 10], options) {
         for (let c = 0; c < d; c++) w[j * d + c] += h * (x[i * d + c] - w[j * d + c]);
       }
     }
-    return { V: { data: w, rows: k, cols: d }, state: null, value: null };
+    return { V: { data: w, rows: k, cols: d }, state: data.X, value: null };
   };
   return yield* iterate(data, W, epoch, { stopping: schedule(epochs), view: mapView(R) });
 }
@@ -83,7 +83,7 @@ export function* batchSom(X, grid = [10, 10], options) {
     const sg = epochs > 1 ? geometric(s0, s1, t / (epochs - 1)) : s0;
     const smooth = gridSmoothing(rows, cols, sg, false);
     const { sums, counts } = labelSums(data.X, labels, k);
-    return { V: smoothMeans(W, sums, counts, smooth), state: labels, value: null };
+    return { V: smoothMeans(W, sums, counts, smooth), state: data.X, value: null };
   };
   return yield* iterate(data, W, step, { stopping: schedule(epochs), view: mapView(R) });
 }
@@ -260,7 +260,7 @@ export function* applySom(X, centers, grid, options) {
   const { ...unknown } = named(options);
   rejectUnknown(unknown);
   const R = gridCoordinates(grid), { data, V, fixed } = startFixed(X, centers, R.rows);
-  const step = (data, W) => ({ V: W, state: null, value: null }); // the view finds the best-matching units
+  const step = (data, W) => ({ V: W, state: data.X, value: null }); // the view finds the best-matching units
   return yield* iterate(data, V, step, { stopping: schedule(1), view: mapView(R), fixed });
 }
 
@@ -414,10 +414,10 @@ function sigmas(sigma, sigmaEnd, R) {
   return [checkNumber(sigma, 'sigma', 0, true), checkNumber(sigmaEnd, 'sigmaEnd', 0, true)];
 }
 
-/** The view of a map: the best-matching units of the prototypes reached. */
+/** Hard maps keep the rows as state to find the winners after the update. */
 function mapView(R) {
   return loop => {
-    const labels = nearest(loop.data.X, loop.V);
+    const labels = nearest(loop.state, loop.V);
     return fitted(loop, labels, null, unitPositions(R, labels), copyMatrix(R));
   };
 }

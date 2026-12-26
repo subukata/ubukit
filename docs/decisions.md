@@ -9,6 +9,12 @@ or changes a design decision.
 
 *Unreleased; planned for 0.5.0.*
 
+A saved iteration keeps the centering mean and the state its view needs.
+The full input would keep old neighborhood graphs alive as points
+move. Building every Result eagerly would copy memberships even
+when a caller never reads them. Hard maps retain their rows because their
+view finds the winners after the prototypes move.
+
 An application of SOM-OLP reuses the squared data distances within one
 input. The loop's replacement hook invalidates them even when the point
 count is unchanged. Using the membership lifetime for this cache would

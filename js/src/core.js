@@ -517,10 +517,10 @@ export function checkMaxIter(value) {
  */
 
 /**
- * What the loop has reached: the data, prototypes, the step's state,
- * iterations, the stopping rule that holds at the last one, the objective
- * history, and the prototypes of an application as given (fixed, else null).
- * @typedef {{ data: Data, V: Matrix, state: any, nIter: number, stopReason: StopReason | null, history: Float64Array,
+ * A snapshot for view. Restoring the centers needs only the mean. Each
+ * method provides the rest in its state, so saving progress does not keep
+ * every data set and its graph alive.
+ * @typedef {{ mean: Float64Array, V: Matrix, state: any, nIter: number, stopReason: StopReason | null, history: Float64Array,
  *   fixed: Matrix | null }} Loop
  */
 
@@ -605,7 +605,7 @@ export function* iterate(data, V, step, { stopping, view, prepare = asData, keep
     ({ V, state } = next);
     if (next.value !== null) history.push(next.value);
     const reason = reasonAt(stopping, t, V, previous, state, statePrevious, data.radius);
-    const loop = { data, V, state, nIter: t, stopReason: reason, fixed }, length = history.length;
+    const loop = { mean: data.mean, V, state, nIter: t, stopReason: reason, fixed }, length = history.length;
     const result = () => view({ ...loop, history: Float64Array.from(history.slice(0, length)) });
     const rows = yield { iteration: t, result };
     if (isLast(stopping, t)) return result();
@@ -625,8 +625,8 @@ export function* iterate(data, V, step, { stopping, view, prepare = asData, keep
  * @param {Matrix | null} [unitCoordinates]
  * @returns {Result}
  */
-export function fitted({ data, V, nIter, stopReason, history, fixed }, labels, membership = null, embedding = null, unitCoordinates = null) {
-  const centers = fixed ? copyMatrix(fixed) : shift(V, data.mean);
+export function fitted({ mean, V, nIter, stopReason, history, fixed }, labels, membership = null, embedding = null, unitCoordinates = null) {
+  const centers = fixed ? copyMatrix(fixed) : shift(V, mean);
   return { centers, labels, membership, nIter, stopReason, history, embedding, unitCoordinates };
 }
 

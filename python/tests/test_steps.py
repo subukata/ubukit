@@ -1,11 +1,14 @@
 """ubukit.steps: the fitting functions as generators of per-iteration Results."""
 
+import gc
 import pickle
+import weakref
 
 import numpy as np
 import pytest
 
 import ubukit as ub
+from ubukit import _cluster
 
 # Four clusters for three blobs, so that every method takes several iterations.
 CONVERGING = {
@@ -49,6 +52,26 @@ def finish(run):
             next(run)
         except StopIteration as end:
             return end.value
+
+
+def test_saved_progress_releases_the_neighborhood_graph(monkeypatch):
+    graphs = []
+    build = _cluster._neighborhood
+
+    def track(*args):
+        graph = build(*args)
+        graphs.append(weakref.ref(graph))
+        return graph
+
+    monkeypatch.setattr(_cluster, "_neighborhood", track)
+    run = ub.steps.rmcm([[0], [2]], 2, delta=1, init=[[0], [2]])
+    first = next(run)
+    second = run.send([[1], [2]])
+    run.close()
+    gc.collect()
+    assert len(graphs) == 2 and all(ref() is None for ref in graphs)
+    np.testing.assert_array_equal(first.result().membership, np.eye(2))
+    np.testing.assert_array_equal(second.result().membership, np.full((2, 2), 0.5))
 
 
 @pytest.mark.parametrize("name", CONVERGING)

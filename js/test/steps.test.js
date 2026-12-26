@@ -171,9 +171,11 @@ test('new data continue from the current prototypes', () => {
     batchSom: [(Y, o) => ub.steps.batchSom(Y, [3, 3], { ...steady, ...o }), { epochs: 1 }],
   };
   for (const [name, [start, one]] of Object.entries(cases)) {
-    const run = start(X, {}), prototypes = run.next().value.result().centers;
+    const run = start(X, {}), saved = run.next().value, before = saved.result();
     const after = run.next(moved).value.result();
-    assertClose(after, ub.run(start(moved, { init: prototypes, ...one })), name);
+    assertClose(after, ub.run(start(moved, { init: before.centers, ...one })), name);
+    run.return();
+    assert.deepEqual(saved.result(), before, name);
   }
 });
 
