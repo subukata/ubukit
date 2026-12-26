@@ -52,7 +52,8 @@ function configure() {
       const change = v => {
         params[key] = v;
         pause();
-        runs[i] = fit(points, active.size, id, params);
+        if (key === 'continuous') runs[i].setContinuous(v);
+        else runs[i] = fit(points, active.size, id, params);
         showCode();
         draw();
       };

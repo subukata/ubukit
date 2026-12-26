@@ -67,7 +67,10 @@ export function fit(points, size, id, params) {
   const fixedSchedule = id === 'som' || id === 'batchSom';
   const init = map ? 'pca' : start(size);
   const options = { init, ...params, ...(fixedSchedule ? { epochs: limit } : { maxIter: limit }) };
-  const run = ub.steps[id](points, map ? [size, size] : size, options);
+  // STVQ's continuous positions require the full membership matrix. The
+  // discrete positions are just a lookup, so we can show either after one fit.
+  const training = id === 'stvq' ? { ...options, continuous: true } : options;
+  const run = ub.steps[id](points, map ? [size, size] : size, training);
   const frames = [];
   for (const step of run) {
     const result = step.result();
@@ -75,7 +78,25 @@ export function fit(points, size, id, params) {
     const mse = ub.apply.kmeans(points, result.centers).history[0] / points.length;
     frames.push({ ...result, mse, before: frames.at(-1)?.centers ?? init });
   }
-  return { id, params, frames, options };
+  const result = { id, params, frames, options };
+  if (id === 'stvq') {
+    const continuous = frames.map(r => r.embedding);
+    const discrete = frames.map(({ labels, unitCoordinates: units }) => {
+      const data = new Float64Array(labels.length * 2);
+      for (let i = 0; i < labels.length; i++) {
+        data[2 * i] = units.data[2 * labels[i]];
+        data[2 * i + 1] = units.data[2 * labels[i] + 1];
+      }
+      return { data, rows: labels.length, cols: 2 };
+    });
+    result.setContinuous = enabled => {
+      options.continuous = enabled;
+      const positions = enabled ? continuous : discrete;
+      frames.forEach((r, i) => { r.embedding = positions[i]; });
+    };
+    result.setContinuous(params.continuous);
+  }
+  return result;
 }
 
 export function frame(run, step) {

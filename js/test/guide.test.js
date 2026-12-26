@@ -48,6 +48,24 @@ test('guide frames follow the fitting API and score the updated centers', () => 
   }
 });
 
+test('switching STVQ coordinates preserves the fit and updates every frame and example', () => {
+  const points = sample('blobs', 12).slice(0, 80);
+  const params = { sigma: 0.65, lam: 0.45, continuous: false };
+  const run = fit(points, 4, 'stvq', params);
+  const memberships = run.frames.map(r => r.membership);
+  for (const enabled of [false, true, false]) {
+    run.setContinuous(enabled);
+    assert.equal(run.options.continuous, enabled);
+    assert.ok(example([run], 4, false).includes('continuous: ' + enabled));
+    const expected = [...ub.steps.stvq(points, [4, 4], run.options)];
+    assert.equal(run.frames.length, expected.length);
+    run.frames.forEach((r, i) => {
+      assert.equal(r.membership, memberships[i]);
+      assert.deepEqual(r.embedding, expected[i].result().embedding);
+    });
+  }
+});
+
 test('code examples use the selected options and language', () => {
   const points = sample('rings', 12).slice(0, 40);
   const run = fit(points, 3, 'fcm', { m: 1.75 });
