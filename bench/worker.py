@@ -108,6 +108,13 @@ def _ubukit(ub) -> dict:
         space = {"x": ub.uniform(-5, 5), "y": ub.uniform(-5, 5)}
         return ub.minimize(lambda p: (p["x"] - 1) ** 2 + p["y"] ** 2, space, n_trials, seed=seed)
 
+    def tpe_choice(n_trials, options, *, seed):
+        choices = list(range(options))
+        search = ub.TPE({"x": ub.choice(*choices)}, seed=seed)
+        for i in range(n_trials):
+            search.tell({"x": choices[i % options]}, i % 11)
+        return sum(search.ask()["x"] for _ in range(4))
+
     def neighborhood_reuse(X, Y, layouts):
         # Sheared copies of Y stand for the embeddings of a search.
         reference, ks, total = ub.Neighborhood(X), [5, 10, 20], 0.0
@@ -145,7 +152,11 @@ def _ubukit(ub) -> dict:
         functions |= {f"apply.{name}": getattr(applying, name) for name in applying.__all__}
     if "neighborhood_scores" in functions:
         functions["embedding_search"] = embedding_search
-    return functions | {"tpe_sphere": tpe_sphere, "neighborhood_reuse": neighborhood_reuse}
+    return functions | {
+        "tpe_sphere": tpe_sphere,
+        "tpe_choice": tpe_choice,
+        "neighborhood_reuse": neighborhood_reuse,
+    }
 
 
 def _references() -> dict:

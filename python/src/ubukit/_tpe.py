@@ -292,7 +292,6 @@ class _Parzen:
     def __init__(self, obs: np.ndarray, dims: list):
         m = len(obs)
         self.num = [j for j, d in enumerate(dims) if isinstance(d, _Numeric)]
-        self.cat = [(j, len(d.options)) for j, d in enumerate(dims) if isinstance(d, _Choice)]
         self.log_weight = -math.log(m + 1)
         # Numeric kernels: truncated normals on [0, 1] whose width is the larger
         # gap to the neighboring centers (Bergstra et al.); the prior is wide.
@@ -307,14 +306,14 @@ class _Parzen:
         self.cdf_lo = ndtr(-self.mu / self.sigma)
         self.cdf_hi = ndtr((1 - self.mu) / self.sigma)
         self.log_norm = np.log(self.sigma * math.sqrt(2 * math.pi) * (self.cdf_hi - self.cdf_lo))
-        # Categorical kernels: own option with weight 1 - eps, rest uniform.
-        eps = 1.0 / (m + 1)
-        self.probs = []
-        for j, k in self.cat:
-            P = np.full((m + 1, k), eps / k)
-            P[np.arange(m), obs[:, j].astype(int)] += 1 - eps
-            P[-1] = 1.0 / k
-            self.probs.append(P)
+        # Each categorical kernel puts 1 - eps on its own option and spreads
+        # eps uniformly. Store just the index of that option per observation.
+        self.eps = 1.0 / (m + 1)
+        self.cat = [
+            (j, len(d.options), obs[:, j].astype(np.intp))
+            for j, d in enumerate(dims)
+            if isinstance(d, _Choice)
+        ]
 
     def sample(self, rng: np.random.Generator, size: int) -> np.ndarray:
         comp = rng.integers(len(self.mu), size=size)
@@ -322,14 +321,22 @@ class _Parzen:
         lo, hi = self.cdf_lo[comp], self.cdf_hi[comp]
         z = self.mu[comp] + self.sigma[comp] * ndtri(lo + rng.random(lo.shape) * (hi - lo))
         out[:, self.num] = np.clip(z, 0.0, 1.0)
-        for (j, _), P in zip(self.cat, self.probs, strict=True):
-            cum = np.cumsum(P[comp], axis=1)
-            out[:, j] = np.minimum((cum < rng.random((size, 1))).sum(axis=1), P.shape[1] - 1)
+        for j, k, own in self.cat:
+            # Accumulate only the sampled components, in the original option
+            # order so even draws at a rounding boundary stay reproducible.
+            cum = np.full((size, k), self.eps / k)
+            observed = comp < len(own)
+            cum[observed, own[comp[observed]]] += 1 - self.eps
+            cum[~observed] = 1.0 / k
+            np.cumsum(cum, axis=1, out=cum)
+            out[:, j] = np.minimum((cum < rng.random((size, 1))).sum(axis=1), k - 1)
         return out
 
     def logpdf(self, Z: np.ndarray) -> np.ndarray:
         t = (Z[:, None, self.num] - self.mu) / self.sigma
         L = np.sum(-0.5 * t * t - self.log_norm, axis=2)
-        for (j, _), P in zip(self.cat, self.probs, strict=True):
-            L += np.log(P[:, Z[:, j].astype(int)]).T
+        for j, k, own in self.cat:
+            match = Z[:, j, None] == own
+            L[:, :-1] += np.log(self.eps / k + (1 - self.eps) * match)
+            L[:, -1] += np.log(1.0 / k)  # uniform prior
         return logsumexp(L + self.log_weight, axis=1)

@@ -181,6 +181,7 @@ CASES = [
     Case("ari", "ari", "labels", ("a", "b"), quality=("value",)),
     Case("ami", "ami", "labels", ("a", "b"), quality=("value",)),
     Case("tpe", "tpe_sphere", "none", (200,), {"seed": 0}, ("value",), parity=False),
+    Case("tpe choice", "tpe_choice", "none", (1000, 10000), {"seed": 0}, ("value",), parity=False),
     # Python's compiled kernels (engine="numba"); only Python runs these.
     Case("kmeans numba", "kmeans", "blobs", ("X", 10), GIVEN | NUMBA, CLUSTERING, seeded=True),
     Case("kmeans numba K=100", "kmeans", "blobs100", ("X", 100), GIVEN | NUMBA, CLUSTERING),

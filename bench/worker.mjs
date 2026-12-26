@@ -14,6 +14,13 @@ const local = {
   tpeSphere: (nTrials, { seed }) => ub.minimize(
     p => (p.x - 1) ** 2 + p.y ** 2, { x: ub.uniform(-5, 5), y: ub.uniform(-5, 5) }, { nTrials, seed },
   ),
+  tpeChoice: (nTrials, options, { seed }) => {
+    const search = new ub.TPE({ x: ub.choice(...Array.from({ length: options }, (_, i) => i)) }, { seed });
+    for (let i = 0; i < nTrials; i++) search.tell({ x: i % options }, i % 11);
+    let total = 0;
+    for (let i = 0; i < 4; i++) total += search.ask().x;
+    return total;
+  },
   embeddingSearch: ub.neighborhoodScores && ((X, Y, layouts, shared) => {
     const reference = shared ? new ub.Neighborhood(X) : X, { data, rows, cols } = Y;
     let total = 0;

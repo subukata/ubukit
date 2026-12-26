@@ -1,9 +1,11 @@
+import tracemalloc
 from types import MappingProxyType
 
 import numpy as np
 import pytest
 
 import ubukit as ub
+from ubukit._tpe import _Parzen
 
 SPACE = {
     "x": ub.uniform(-5, 5),
@@ -17,6 +19,39 @@ def objective(p):
     return (
         (p["x"] - 1.5) ** 2 + np.log10(p["lr"] / 1e-3) ** 2 + (p["n"] - 7) ** 2 + (p["kind"] != "b")
     )
+
+
+def test_categorical_kernels_match_the_full_probability_tables():
+    observed = np.array([[1, 0], [1, 2], [0, 1], [1, 2]])
+    dims = [ub.choice("a", "b"), ub.choice(*range(37))]
+    model = _Parzen(observed, dims)
+    rng = np.random.default_rng(4)
+    comp = rng.integers(5, size=200)
+    expected = np.empty((len(comp), 2))
+    density = np.ones((len(comp), 5))
+    for j, k in enumerate((2, 37)):
+        probabilities = np.full((5, k), 0.2 / k)
+        probabilities[np.arange(4), observed[:, j]] += 0.8
+        probabilities[4] = 1 / k
+        for i, draw in enumerate(rng.random(len(comp))):
+            expected[i, j] = np.searchsorted(probabilities[comp[i]].cumsum(), draw)
+        density *= probabilities[:, expected[:, j].astype(int)].T
+    actual = model.sample(np.random.default_rng(4), len(comp))
+    np.testing.assert_array_equal(actual, expected)
+    np.testing.assert_allclose(np.exp(model.logpdf(actual)), density.mean(axis=1), rtol=1e-14)
+
+
+def test_choice_space_does_not_require_a_table_of_trials_by_options():
+    tpe = ub.TPE({"x": ub.choice(*range(8192))}, seed=3)
+    for i in range(256):
+        tpe.tell({"x": i}, i % 11)
+    tracemalloc.start()
+    try:
+        tpe.ask()
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 6 * 2**20  # the full tables alone would take 16 MiB
 
 
 def test_tpe_beats_random_search():
