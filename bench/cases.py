@@ -33,6 +33,7 @@ class Case:
 
 
 CLUSTERING = ("ari", "qe")
+LOCAL_SCORES = ("trustworthiness", "continuity", "knn_recall", "lcmc")
 GIVEN = {"init": "init"}  # the dataset's fixed initial centers
 HIGH_D_FCM = {"m": 1.2, "max_iter": 30, "tol": 0.0}
 NUMBA = {"engine": "numba"}
@@ -100,11 +101,21 @@ CASES = [
     Case("knn_recall", "knn_recall", "embed", ("X", "Y", 10), quality=("value",)),
     Case("lcmc", "lcmc", "embed", ("X", "Y", 10), quality=("value",)),
     Case(
+        "neighborhood_scores", "neighborhood_scores", "embed", ("X", "Y", 10), quality=LOCAL_SCORES
+    ),
+    Case(
+        "neighborhood_scores k=1",
         "neighborhood_scores",
+        "geometry",
+        ("X", "Y", 1),
+        quality=LOCAL_SCORES,
+    ),
+    Case(
+        "neighborhood_scores k=50",
         "neighborhood_scores",
-        "embed",
-        ("X", "Y", 10),
-        quality=("trustworthiness", "continuity", "knn_recall", "lcmc"),
+        "geometry",
+        ("X", "Y", 50),
+        quality=LOCAL_SCORES,
     ),
     Case(
         "distance_spearman",

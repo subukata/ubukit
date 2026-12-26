@@ -275,7 +275,7 @@ def _local(X: _Points, Y: _Points, k: Any, metric: str, engine: Engine = "numpy"
     index = np.arange(n)
     ax = A._nearest(top) if isinstance(A, Neighborhood) and (both or not penalize) else None
     by = B._nearest(top) if isinstance(B, Neighborhood) else None
-    for rows in _blocks(n, top + 2 if penalize else 8):
+    for rows in _blocks(n, 8):
         da = _rows(A, rows)
         db = _rows(B, rows)
         ny = by[rows] if by is not None else _nearest(db, top)
@@ -333,10 +333,22 @@ def _rows(A: _Space, rows: slice) -> np.ndarray:
 
 def _ranks_in(d: np.ndarray, neighbors: np.ndarray, index: np.ndarray) -> np.ndarray:
     """1-based ranks under (distance, index), shared by all requested k."""
-    target = np.take_along_axis(d, neighbors, axis=1)[:, :, None]
-    rank = 1 + (d[:, None, :] < target).sum(axis=2)
-    rank += ((d[:, None, :] == target) & (index < neighbors[:, :, None])).sum(axis=2)
-    return rank
+    # Search one sorted row for all targets. A value sort avoids moving
+    # indices and the block no longer needs a (rows, k, n) comparison.
+    target = np.take_along_axis(d, neighbors, axis=1)
+    values = np.sort(d, axis=1)
+    before = np.empty(neighbors.shape, dtype=np.intp)
+    for i in range(len(d)):
+        before[i] = values[i].searchsorted(target[i])
+    # Only tied targets need the index order. The excluded point at inf
+    # guarantees a successor even for the largest finite distance.
+    tied = (np.take_along_axis(values, before + 1, axis=1) == target).any(axis=1)
+    if tied.any():
+        order = np.argsort(d[tied], axis=1, kind="stable")
+        position = np.empty_like(order)
+        np.put_along_axis(position, order, index, axis=1)
+        before[tied] = np.take_along_axis(position, neighbors[tied], axis=1)
+    return before + 1
 
 
 def _add_penalties(penalty: list[int], rank: np.ndarray, counts: list[int]) -> None:
@@ -347,11 +359,14 @@ def _add_penalties(penalty: list[int], rank: np.ndarray, counts: list[int]) -> N
 def _nearest(d: np.ndarray, k: int) -> np.ndarray:
     """Column indices of the k smallest entries per row, in (value, index) order."""
     kth = np.partition(d, k - 1, axis=1)[:, k - 1 : k]
-    below = d < kth
-    tied = d == kth
-    room = k - below.sum(axis=1, keepdims=True)
-    chosen = below | (tied & (np.cumsum(tied, axis=1) <= room))
-    columns = np.nonzero(chosen)[1].reshape(len(d), k)  # increasing index in each row
+    chosen = d <= kth
+    excess = chosen.sum(axis=1) - k
+    if excess.any():
+        # Drop excess boundary ties from the right, retaining the lowest indices.
+        tied = d == kth
+        from_right = np.cumsum(tied[:, ::-1], axis=1)[:, ::-1]
+        chosen &= ~(tied & (from_right <= excess[:, None]))
+    columns = np.flatnonzero(chosen).reshape(len(d), k) % d.shape[1]
     order = np.argsort(np.take_along_axis(d, columns, axis=1), axis=1, kind="stable")
     return np.take_along_axis(columns, order, axis=1)
 

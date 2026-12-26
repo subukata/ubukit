@@ -68,7 +68,7 @@ def test_trustworthiness_with_grid_ties():
     X = rng.normal(size=(120, 4))
     X[10:20] = X[10]  # duplicated inputs
     Y = rng.integers(0, 4, size=(120, 2)).astype(float)  # SOM-like grid embedding
-    for k in (1, 3, 7):
+    for k in (1, 3, 7, 59):
         assert ub.trustworthiness(X, Y, k) == pytest.approx(reference_trustworthiness(X, Y, k))
         assert ub.continuity(X, Y, k) == pytest.approx(reference_trustworthiness(Y, X, k))
 

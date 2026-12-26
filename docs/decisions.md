@@ -5,6 +5,20 @@ reason and what was rejected; the pull requests it names hold the
 measurements and the review history. Add an entry when a pull request makes
 or changes a design decision.
 
+## 2026-12-26 Ranking neighbors in the other space
+
+*Unreleased; planned for 0.5.0.*
+
+This revisits the rank scans in #60 and #94. Comparing every distance with
+each requested neighbor repeats a row scan for each rank. NumPy searches
+sorted distances and establishes index order only for rows where a target
+ties. Sorting a full permutation for every row slowed small requests.
+JavaScript orders the requested neighbors and counts each point at the
+first one it precedes. Prefix sums give all their ranks with one row of
+scratch space. Neither method needs a threshold for switching algorithms.
+The compiled reduction can count predecessors directly without NumPy's
+comparison arrays and reads prepared rows in place.
+
 ## 2026-12-26 Lifetimes of step inputs and saved results
 
 *Unreleased; planned for 0.5.0.*

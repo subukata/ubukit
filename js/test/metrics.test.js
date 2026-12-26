@@ -105,6 +105,25 @@ test('any number of k', () => {
   assert.ok(values.every(v => v === one)); // one reference: computing it per entry took minutes
 });
 
+test('large neighborhood penalties follow the full distance and index order', () => {
+  const n = 101, ks = [50, 1, 7, 50];
+  const a = Array.from({ length: n }, (_, i) => [i % 5]);
+  const b = a.map((_, i) => [i * i % 23]);
+  const order = (X, i) => X.map((_, j) => j).filter(j => j !== i)
+    .sort((j, k) => Math.abs(X[j][0] - X[i][0]) - Math.abs(X[k][0] - X[i][0]) || j - k);
+  function reference(X, Y, k) {
+    let penalty = 0;
+    for (let i = 0; i < n; i++) {
+      const ranks = order(X, i);
+      for (const j of order(Y, i).slice(0, k)) penalty += Math.max(0, ranks.indexOf(j) + 1 - k);
+    }
+    return 1 - 2 * penalty / (n * k * (2 * n - 3 * k - 1));
+  }
+  const scores = ub.neighborhoodScores(a, new ub.Neighborhood(b), ks);
+  assert.deepEqual(scores.trustworthiness, Float64Array.from(ks, k => reference(a, b, k)));
+  assert.deepEqual(scores.continuity, Float64Array.from(ks, k => reference(b, a, k)));
+});
+
 test('one local pass gives all four scores, including tied and repeated k', () => {
   const ks = [8, 3, 1, 3], a = new ub.Neighborhood(P), b = new ub.Neighborhood(G);
   const scores = ub.neighborhoodScores(a, b, Int32Array.from(ks));

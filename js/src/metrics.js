@@ -216,13 +216,14 @@ function row(a, i, buffer) {
 // Stable insertion in index order. A single top list serves every smaller k.
 function nearest(d, out) {
   const top = out.length;
-  let size = 0;
+  let size = 0, limit = Infinity;
   for (let j = 0; j < d.length; j++) {
-    if (size === top && d[j] >= d[out[top - 1]]) continue;
+    if (d[j] >= limit) continue;
     let p = Math.min(size, top - 1);
     while (p > 0 && d[out[p - 1]] > d[j]) out[p] = out[p - 1], p--;
     out[p] = j;
     size = Math.min(size + 1, top);
+    if (size === top) limit = d[out[top - 1]];
   }
   return out;
 }
@@ -242,16 +243,38 @@ function neighborRows(a, top) {
   return i => a.neighbors.subarray(i * a.top, i * a.top + top);
 }
 
-// The rank in X of each neighbor in Y also gives its first contribution
-// to overlap, at max(rank in X, rank in Y).
-function addPenalties(d, neighbors, ks, penalty, hits) {
-  for (let r = 0; r < neighbors.length; r++) {
-    const j = neighbors[r], target = d[j];
+// Sort just the requested neighbors in the other space. Count each point
+// at the first neighbor it precedes in (distance, index) order. Prefix
+// sums then give all their ranks in one pass over the row.
+function rankPenalties(top, ks) {
+  const order = Int32Array.from({ length: top }, (_, i) => i);
+  const targets = new Float64Array(top), counts = new Int32Array(top);
+  return (d, neighbors, penalty, hits) => {
+    if (top > 1) {
+      order.sort((a, b) => d[neighbors[a]] - d[neighbors[b]] || neighbors[a] - neighbors[b]);
+    }
+    for (let i = 0; i < top; i++) targets[i] = d[neighbors[order[i]]];
+    const last = neighbors[order[top - 1]], limit = d[last];
+    counts.fill(0);
+    for (let j = 0; j < d.length; j++) {
+      const v = d[j];
+      if (v > limit || (v === limit && j >= last)) continue;
+      let lo = 0, hi = top - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (v < targets[mid] || (v === targets[mid] && j < neighbors[order[mid]])) hi = mid;
+        else lo = mid + 1;
+      }
+      counts[lo]++;
+    }
     let rank = 1;
-    for (let l = 0; l < d.length; l++) if (d[l] < target || (d[l] === target && l < j)) rank++;
-    for (let e = 0; e < ks.length; e++) if (r < ks[e]) penalty[e] += Math.max(rank - ks[e], 0);
-    if (hits && rank <= neighbors.length) hits[Math.max(rank, r + 1)]++;
-  }
+    for (let i = 0; i < top; i++) {
+      const r = order[i];
+      rank += counts[i];
+      for (let e = 0; e < ks.length; e++) if (r < ks[e]) penalty[e] += Math.max(rank - ks[e], 0);
+      if (hits && rank <= top) hits[Math.max(rank, r + 1)]++;
+    }
+  };
 }
 
 function local(X, Y, k, metric) {
@@ -264,11 +287,12 @@ function local(X, Y, k, metric) {
   const ax = both || !penalize ? neighborRows(a, top) : null, by = neighborRows(b, top);
   const x = new Float64Array(n), y = new Float64Array(n);
   const positions = penalize ? null : new Int32Array(n);
+  const addPenalties = penalize ? rankPenalties(top, ks) : null;
   for (let i = 0; i < n; i++) {
     const da = row(a, i, x), db = row(b, i, y), ny = by(i, db);
-    if (penalize) {
-      addPenalties(da, ny, ks, trust, both ? hits : null);
-      if (both) addPenalties(db, ax(i, da), ks, cont, null);
+    if (addPenalties) {
+      addPenalties(da, ny, trust, both ? hits : null);
+      if (both) addPenalties(db, ax(i, da), cont, null);
     } else {
       const nx = ax(i, da);
       for (let j = 0; j < top; j++) positions[nx[j]] = j + 1;

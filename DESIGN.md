@@ -233,11 +233,13 @@ How the principles are realized today. This section changes with the code.
   threads keep spinning and slow the next product (#141).
 - **Embedding metrics:** `_metrics.py` and `metrics.js` score local
   neighborhoods in blocks or rows. One pass over both spaces gives the
-  two rank penalties and the overlap at every requested k. Global scores
-  rank the upper triangle of pairwise distances, using sparse shortest
-  paths on the reference side of DEMaP. A caller's `Neighborhood` owns
-  the distance snapshot and the neighbor lists and ranks derived from
-  it on demand. It never holds another space or a score.
+  two rank penalties and the overlap at every requested k. NumPy finds
+  ranks by searching sorted distances and resolves ties by index.
+  JavaScript counts predecessors of the requested neighbors in one scan
+  per row. Global scores rank the upper triangle of pairwise distances,
+  using sparse shortest paths on the reference side of DEMaP. A caller's
+  `Neighborhood` owns the distance snapshot and the neighbor lists and
+  ranks derived from it on demand. It never holds another space or a score.
 - **Cross-language reference:** `fixtures/generate.py` writes Python's public
   names and results to `fixtures/fixtures.json` (one case per line); the
   JavaScript tests check the names and reproduce the results.

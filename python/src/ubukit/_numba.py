@@ -283,14 +283,6 @@ def _distances(A, i):
     return out
 
 
-@njit(cache=False)
-def _row(A, stored, i):
-    """Squared distances from row i to every row of A (A's row i when stored), inf at i."""
-    if stored:
-        return A[i].copy()
-    return _distances(A, i)
-
-
 @njit(parallel=True, cache=False)
 def trustworthiness_penalties(A, a_stored, B, b_stored, ks):
     """Per point i and each k in ks, the sum over its k nearest neighbors j in B of
@@ -302,7 +294,7 @@ def trustworthiness_penalties(A, a_stored, B, b_stored, ks):
     top = ks.max()
     penalty = np.zeros((n, ks.shape[0]), np.int64)
     for i in prange(n):
-        da = _row(A, a_stored, i)
+        da = A[i] if a_stored else _distances(A, i)
         nearest = np.empty(top, np.int64)
         if b_stored:
             for r in range(top):
@@ -312,8 +304,9 @@ def trustworthiness_penalties(A, a_stored, B, b_stored, ks):
             # The top smallest of db, kept sorted by insertion: the k nearest for
             # each k are the first k.
             size = 0
+            limit = np.inf
             for j in range(n):
-                if size == top and db[j] >= db[nearest[top - 1]]:
+                if db[j] >= limit:
                     continue
                 p = min(size, top - 1)
                 while p > 0 and db[nearest[p - 1]] > db[j]:
@@ -321,12 +314,16 @@ def trustworthiness_penalties(A, a_stored, B, b_stored, ks):
                     p -= 1
                 nearest[p] = j
                 size = min(size + 1, top)
+                if size == top:
+                    limit = db[nearest[top - 1]]
         for r in range(top):
             j = nearest[r]
+            # The compiled reduction counts predecessors directly without
+            # forming a comparison matrix or copying a prepared row.
+            target = da[j]
             rank = 1
             for m in range(n):
-                if da[m] < da[j] or (da[m] == da[j] and m < j):
-                    rank += 1
+                rank += (da[m] < target) | ((da[m] == target) & (m < j))
             for q in range(ks.shape[0]):
                 if r < ks[q]:
                     penalty[i, q] += max(rank - ks[q], 0)
