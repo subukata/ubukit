@@ -5,6 +5,15 @@ reason and what was rejected; the pull requests it names hold the
 measurements and the review history. Add an entry when a pull request makes
 or changes a design decision.
 
+## 2026-12-26 Lifetimes of step inputs and saved results
+
+*Unreleased; planned for 0.5.0.*
+
+An application of SOM-OLP reuses the squared data distances within one
+input. The loop's replacement hook invalidates them even when the point
+count is unchanged. Using the membership lifetime for this cache would
+reuse stale distances for moving points.
+
 ## 2026-12-20 RMCM2 votes and neighborhood direction
 
 *Unreleased; planned for 0.5.0.*

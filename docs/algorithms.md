@@ -365,6 +365,10 @@ and ends at the one its start leads to: for the points a map was trained
 on, that need not be where training left them, whose memberships moved
 together with $W$.
 
+With fixed prototypes, the application computes $D$ once per input. Sending
+new rows always replaces $D$, even when the row count stays the same and
+the previous memberships still determine the latent positions.
+
 ## Metrics
 
 - `ari`: adjusted Rand index (Hubert & Arabie, 1985), from exact integer pair counts.

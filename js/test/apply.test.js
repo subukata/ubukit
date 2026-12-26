@@ -96,6 +96,21 @@ test('somOlp applied iterates the memberships with the prototypes fixed', () => 
   });
 });
 
+test('applied SOM-OLP replaces distances even when the row count stays the same', () => {
+  const run = ub.steps.apply.somOlp([[0.25]], [[-1], [1]], [[0], [1]], { lam: 1, gamma: 1 });
+  const first = run.next().value, moved = run.next([[-0.5]]).value, again = run.next().value;
+  const reset = run.next([[0.5], [0]]).value;
+  // The log odds of unit 1 are 4*x plus 2*p - 1 from the previous position p.
+  let p = 1 / (1 + Math.exp(-1));
+  for (const snapshot of [first, moved, again]) {
+    assert.ok(Math.abs(snapshot.result().membership.data[1] - p) < 1e-14);
+    p = 1 / (1 + Math.exp(3 - 2 * p));
+  }
+  const U = reset.result().membership.data;
+  assert.ok(Math.abs(U[1] - 1 / (1 + Math.exp(-2))) < 1e-14);
+  assert.equal(U[3], 0.5);
+});
+
 test('somOlp applied places each point on its own, and takes the same points moved', () => {
   // Each point's update depends on it alone; with points away from the midpoints
   // between units and a tight tolerance, applying to part of the points gives

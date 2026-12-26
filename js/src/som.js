@@ -4,7 +4,7 @@
  * leading principal plane unless given.
  */
 import {
-  argmaxRows, asData, center, checkBoolean, checkInt, checkMaxIter, checkNumber, checkScale, copyMatrix, divide, fitted, isList, iterate, labelSums, mapMatrix,
+  argmaxRows, asData, center, checkBoolean, checkInt, checkMaxIter, checkNumber, checkScale, copyMatrix, divide, fitted, isList, iterate, labelSums,
   matrix, MAX_SQ_NORM, named, nearest, random, rejectUnknown, rowSqdist, schedule, shift, softmin, sqdist, startFixed, steady, tolerance,
   weightedMean, weightedSums,
 } from './core.js';
@@ -243,7 +243,7 @@ export function* somOlp(X, grid = [10, 10], options) {
   checkNumber(tol, 'tol', 0);
   const { data, W } = setup(X, R, init, pcaScale);
   const step = (data, W, P) => {
-    const { U, value } = assign(data, W, P);
+    const { U, value } = assign(sqdist(data.X, W), P);
     return { V: weightedMean(data.X, U, W), state: U, value };
   };
   return yield* iterate(data, W, step, { stopping: tolerance(tol, maxIter), view: softMap(R, true), keep: samePoints });
@@ -287,16 +287,23 @@ export function* applySomOlp(X, centers, grid, options) {
   checkMaxIter(maxIter);
   checkNumber(tol, 'tol', 0);
   const { data, V, fixed } = startFixed(X, centers, R.rows);
+  // The prototypes are fixed. Only the latent costs change between steps.
+  let distances = null;
   const step = (data, W, P) => {
-    const { U, value } = assign(data, W, P);
+    distances ??= sqdist(data.X, W);
+    const { U, value } = assign(distances, P);
     return { V: W, state: U, value };
   };
-  return yield* iterate(data, V, step, { stopping: steady(tol, maxIter), view: softMap(R, true), keep: samePoints, fixed });
+  const keep = (P, data) => {
+    distances = null; // even the same points may have moved
+    return samePoints(P, data);
+  };
+  return yield* iterate(data, V, step, { stopping: steady(tol, maxIter), view: softMap(R, true), keep, fixed });
 }
 
 /**
- * SOM-OLP's assignment for the units at R: assign(data, W, P) gives the memberships, from the
- * latent positions P R of the previous ones (none at first), with the objective at them.
+ * SOM-OLP memberships and objective from squared data distances D and
+ * previous latent positions P R (none at first).
  */
 function olp(R, lam, gamma) {
   checkNumber(lam, 'lam', 0, true);
@@ -321,11 +328,11 @@ function olp(R, lam, gamma) {
   if (gamma * extent > MAX_SQ_NORM) {
     throw new RangeError(`gamma is too large for the unit coordinates: gamma times their squared extent (${extent}) must be at most ${MAX_SQ_NORM}`);
   }
-  return (data, W, P) => {
-    let cost = sqdist(data.X, W);
+  return (D, P) => {
+    let cost = D;
     if (P) {
-      const extra = sqdist(multiply(P, Rc), Rc).data;
-      cost = mapMatrix(cost, (v, i) => v + gamma * extra[i]);
+      cost = sqdist(multiply(P, Rc), Rc);
+      for (let i = 0; i < cost.data.length; i++) cost.data[i] = D.data[i] + gamma * cost.data[i];
     }
     return softmin(cost, lam, 'lam'); // value: the objective at these memberships
   };

@@ -223,7 +223,7 @@ def som_olp(
     data, W = _setup(X, R, init, pca_scale)
 
     def step(data, W, P, t):
-        P, value = assign(data, W, P)
+        P, value = assign(sqdist(data.X, W, data.xx), P)
         return weighted_mean(data.X, P, W), P, value
 
     stopping = Tolerance(tol, max_iter)
@@ -309,9 +309,20 @@ def apply_som_olp(
     max_iter, tol = check_max_iter(max_iter), check_float(tol, "tol", 0.0)
     data, W, C = start_fixed(X, centers, len(R))
 
+    # The prototypes are fixed. Only the latent costs change between steps.
+    distances = None
+
     def step(data, W, P, t):
-        P, value = assign(data, W, P)
+        nonlocal distances
+        if distances is None:
+            distances = sqdist(data.X, W, data.xx)
+        P, value = assign(distances, P)
         return W, P, value
+
+    def keep(P, data):
+        nonlocal distances
+        distances = None  # even the same points may have moved
+        return _same_points(P, data)
 
     return (
         yield from iterate(
@@ -320,7 +331,7 @@ def apply_som_olp(
             step,
             stopping=Steady(tol, max_iter),
             view=_soft_map(R, True),
-            keep=_same_points,
+            keep=keep,
             fixed=C,
         )
     )
@@ -374,9 +385,9 @@ def _stvq(grid: Grid, R: np.ndarray, sigma: float, lam: float) -> tuple[Callable
 def _olp(
     R: np.ndarray, lam: float, gamma: float, kernels: ModuleType | None = None
 ) -> Callable[..., tuple[np.ndarray, float]]:
-    """SOM-OLP's assignment for the units at R: ``assign(data, W, P)`` gives the
-    memberships, from the latent positions P R of the previous ones (none at
-    first), with the objective at them (``kernels``: compiled)."""
+    """SOM-OLP memberships and objective from squared data distances D and
+    previous latent positions P R (none at first). Only the compiled training
+    kernel consumes D in place."""
     lam = check_float(lam, "lam", 0.0, strict=True)
     gamma = check_float(gamma, "gamma", 0.0)
     # The latent costs gamma ||v - r_j||^2 come from centered unit coordinates,
@@ -398,12 +409,14 @@ def _olp(
             f"({extent:g}) must be at most {MAX_SQ_NORM:g}"
         )
 
-    def assign(data, W, P):
-        cost = sqdist(data.X, W, data.xx)
+    def assign(D, P):
+        cost = D
         if P is not None and kernels:
             kernels.olp_costs(cost, P, Rc, rr, gamma)
         elif P is not None:
-            cost += gamma * sqdist(P @ Rc, Rc, cc=rr)
+            cost = sqdist(P @ Rc, Rc, cc=rr)
+            cost *= gamma
+            cost += D
         # The objective: the sum of the soft minima.
         return softmin(cost, lam, "lam", kernels)
 

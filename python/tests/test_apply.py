@@ -8,6 +8,7 @@ from scipy.spatial.distance import cdist
 from scipy.special import softmax
 
 import ubukit as ub
+from ubukit import _som
 
 CENTERS = np.array([[1.0, 1.0], [4.0, 1.0], [1.0, 4.0]])
 CLUSTERINGS = {
@@ -122,6 +123,30 @@ def test_som_olp_applied_iterates_the_memberships_with_the_prototypes_fixed(blob
         once.membership, softmax(-cdist(new, m.centers, "sqeuclidean") / 0.5, axis=1)
     )
     assert once.stop_reason == "limit"
+
+
+def test_applied_olp_computes_data_distances_once_per_input(monkeypatch):
+    calls = []
+    sqdist = _som.sqdist
+
+    def count(X, *args, **kwargs):
+        if X.shape[1] == 1:  # data distances, as the grid has two coordinates
+            calls.append(len(X))
+        return sqdist(X, *args, **kwargs)
+
+    monkeypatch.setattr(_som, "sqdist", count)
+    run = ub.steps.apply.som_olp([[0.25]], [[-1], [1]], (1, 2), lam=1, gamma=1)
+    first = next(run)
+    moved = run.send([[-0.5]])
+    again = next(run)
+    reset = run.send([[0.5], [0]])
+    assert calls == [1, 1, 2]
+    # The log odds of unit 1 are 4*x plus 2*p - 1 from the previous position p.
+    p = 1 / (1 + np.exp(-1.0))
+    for snapshot in (first, moved, again):
+        np.testing.assert_allclose(snapshot.result().membership[0, 1], p, rtol=1e-14)
+        p = 1 / (1 + np.exp(3 - 2 * p))
+    np.testing.assert_allclose(reset.result().membership[:, 1], [1 / (1 + np.exp(-2)), 0.5])
 
 
 def test_som_olp_applied_places_each_point_on_its_own(blobs):

@@ -363,14 +363,6 @@ export function softmin(C, temperature, name) {
   return { U: { data: out, rows: n, cols: k }, value };
 }
 
-/** Map every entry (new matrix). */
-export function mapMatrix(M, fn) {
-  // A plain loop: TypedArray callbacks (map, reduce, forEach) are several times slower.
-  const out = new Float64Array(M.data.length);
-  for (let i = 0; i < out.length; i++) out[i] = fn(M.data[i], i);
-  return { data: out, rows: M.rows, cols: M.cols };
-}
-
 /** Means of X weighted by the columns of W; columns without mass keep V. */
 export function weightedMean(X, W, V) {
   const { sums, mass } = weightedSums(X, W);

@@ -203,7 +203,8 @@ How the principles are realized today. This section changes with the code.
   ...: the parameter checks and the assignment) for training and
   application alike; an application's step updates nothing (`unchanged`)
   and stops after one assignment (`Schedule(1)`), except SOM-OLP's, which
-  stops when its memberships settle (`Steady`).
+  stops when its memberships settle (`Steady`). Its squared data distances
+  are computed once per input and discarded whenever new rows arrive.
 - **Input contract:** `as_matrix` (Python) and `matrix` (JavaScript) reject
   non-finite input and data outside the scale bounds.
 - **Implementations:** Python is vectorized NumPy/SciPy; JavaScript is plain
